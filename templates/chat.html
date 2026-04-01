@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>对话 - 智能运动助手</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        /* 思考加载动画 */
+        .thinking-container {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 20px;
+            background: white;
+            border-radius: 20px 20px 20px 4px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+            border: 1px solid var(--border-color);
+            max-width: 80%;
+        }
+        .thinking-spinner {
+            width: 28px;
+            height: 28px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--primary-color);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .thinking-text {
+            color: var(--text-color);
+            font-weight: 500;
+        }
+        .thinking-dots {
+            display: inline-flex;
+        }
+        .thinking-dots span {
+            animation: dots 1.4s infinite;
+            opacity: 0;
+        }
+        .thinking-dots span:nth-child(1) { animation-delay: 0s; }
+        .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes dots {
+            0%, 100% { opacity: 0; }
+            50% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">智能运动助手</div>
+            <ul class="navbar-menu">
+                <li><a href="/">首页</a></li>
+                <li><a href="/chat">对话</a></li>
+                <li><a href="/history">对话历史</a></li>
+                <li><a href="/plan">我的计划</a></li>
+            </ul>
+        </div>
+    </nav>
+    <div class="container">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h1>对话</h1>
+            <button id="new-conversation-btn" class="btn" style="background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; border: none;">新对话</button>
+        </div>
+        <div id="chat-container">
+            <div id="message-list"></div>
+            <form id="chat-form">
+                <input type="text" id="message-input" placeholder="请输入您的消息..." required>
+                <button type="submit" id="send-btn" class="btn">发送</button>
+            </form>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const messageList = document.getElementById('message-list');
+            const chatForm = document.getElementById('chat-form');
+            const messageInput = document.getElementById('message-input');
+            const sendBtn = document.getElementById('send-btn');
+            const newConversationBtn = document.getElementById('new-conversation-btn');
+            
+            let conversationId = null;
+            let isTyping = false;
+            let messages = [];
+            
+            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+            const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
+            
+            if (!userInfo.name || !userInfo.number) {
+                window.location.href = '/identity';
+                return;
+            }
+            
+            if (userInfo.session === 1) {
+                if (!userDetails.height || !userDetails.weight || !userDetails.age) {
+                    window.location.href = '/information';
+                    return;
+                }
+            }
+            
+            function saveConversationState() {
+                const storageKey = `conversationState_${userInfo.name}_${userInfo.number}_${userInfo.session}`;
+                const state = {
+                    messages: messages,
+                    conversationId: conversationId
+                };
+                localStorage.setItem(storageKey, JSON.stringify(state));
+            }
+            
+            function loadConversationState() {
+                const storageKey = `conversationState_${userInfo.name}_${userInfo.number}_${userInfo.session}`;
+                const state = localStorage.getItem(storageKey);
+                if (state) {
+                    try {
+                        const parsedState = JSON.parse(state);
+                        if (parsedState.messages && parsedState.messages.length > 0) {
+                            messages = parsedState.messages || [];
+                            conversationId = parsedState.conversationId;
+                            
+                            // 清空消息列表并重新添加
+                            messageList.innerHTML = '';
+                            messages.forEach(msg => {
+                                const messageDiv = document.createElement('div');
+                                messageDiv.className = `message ${msg.role === 'user' ? 'user-message' : 'bot-message'}`;
+                                messageDiv.textContent = msg.content;
+                                messageList.appendChild(messageDiv);
+                            });
+                            messageList.scrollTop = messageList.scrollHeight;
+                            console.log('对话状态加载成功:', messages.length, '条消息');
+                            return true;
+                        } else {
+                            console.log('没有保存的消息');
+                            return false;
+                        }
+                    } catch (error) {
+                        console.error('加载对话状态失败', error);
+                        return false;
+                    }
+                }
+                console.log('没有找到对话状态');
+                return false;
+            }
+            
+            async function loadPreviousContext() {
+                // 首先尝试从本地存储加载对话状态
+                if (loadConversationState()) {
+                    return;
+                }
+                
+                // 如果没有保存的状态，加载默认开场白
+                loadDefaultGreeting();
+            }
+            
+            function loadDefaultGreeting() {
+                if (userInfo.session === 1) {
+                    // 第一次对话的开场白，分成两个对话框
+                    addMessage('bot', '你好，我是你的智能运动助手，你可以叫我"小助手"。在这一次对话里，我会专注于帮助你避免久坐、增加运动，逐步养成更健康的运动习惯。为了更完整地了解你的情况并给出更贴合的建议，请你持续和我对话，直到我主动结束本次对话为止。当对话结束时，我会在最后输出："对话结束"。');
+                    addMessage('bot', '那我们就从制定运动计划开始，你认为自己的日常运动达标吗？');
+                } else if (userInfo.session === 2) {
+                    // 第二次对话的开场白，从文件中读取
+                    addMessage('bot', '你好！很高兴再次见到你。\n让我们来谈谈你最近的身体活动情况。\n上次我们制定了一个运动计划，\n我想听听你执行得怎么样？');
+                } else if (userInfo.session === 3) {
+                    // 第三次对话的开场白，从文件中读取
+                    addMessage('bot', '你好！很高兴又见到你。\n上次我们讨论了你的运动计划执行情况和遇到的困难。\n今天我们继续来看看你的进展如何？');
+                }
+            }
+            
+            // 强制使用默认开场白，忽略本地存储
+            function forceDefaultGreeting() {
+                // 清空消息列表
+                messageList.innerHTML = '';
+                messages = [];
+                conversationId = null;
+                
+                // 清空本地存储的对话状态
+                const storageKey = `conversationState_${userInfo.name}_${userInfo.number}_${userInfo.session}`;
+                localStorage.removeItem(storageKey);
+                
+                // 加载默认开场白
+                loadDefaultGreeting();
+            }
+            
+            function addThinkingMessage() {
+                const thinkingDiv = document.createElement('div');
+                thinkingDiv.className = 'thinking-message';
+                thinkingDiv.id = 'thinking-message';
+                thinkingDiv.innerHTML = `
+                    <div class="thinking-container">
+                        <div class="thinking-spinner"></div>
+                        <div class="thinking-text">
+                            思考中<span class="thinking-dots"><span>.</span><span>.</span><span>.</span></span>
+                        </div>
+                    </div>
+                `;
+                messageList.appendChild(thinkingDiv);
+                messageList.scrollTop = messageList.scrollHeight;
+            }
+            
+            function removeThinkingMessage() {
+                const thinkingDiv = document.getElementById('thinking-message');
+                if (thinkingDiv) {
+                    thinkingDiv.remove();
+                }
+            }
+            
+            function addMessage(role, content) {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${role === 'user' ? 'user-message' : 'bot-message'}`;
+                messageDiv.textContent = content;
+                messageList.appendChild(messageDiv);
+                messageList.scrollTop = messageList.scrollHeight;
+                
+                // 保存消息到数组
+                messages.push({ role, content, timestamp: Date.now() });
+                saveConversationState();
+                
+                return messageDiv;
+            }
+            
+            function typeMessage(messageElement, text, speed = 30) {
+                return new Promise((resolve) => {
+                    let index = 0;
+                    messageElement.textContent = '';
+                    
+                    function type() {
+                        if (index < text.length) {
+                            messageElement.textContent += text.charAt(index);
+                            index++;
+                            messageList.scrollTop = messageList.scrollHeight;
+                            setTimeout(type, speed);
+                        } else {
+                            resolve();
+                        }
+                    }
+                    
+                    type();
+                });
+            }
+            
+            chatForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                if (isTyping) return;
+                
+                const message = messageInput.value.trim();
+                if (!message) return;
+                
+                isTyping = true;
+                sendBtn.disabled = true;
+                messageInput.disabled = true;
+                
+                addMessage('user', message);
+                messageInput.value = '';
+                
+                addThinkingMessage();
+                
+                try {
+                    const response = await fetch('/api/chat', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            message: message,
+                            conversation_id: conversationId,
+                            user_info: {
+                                ...userInfo,
+                                ...userDetails
+                            }
+                        })
+                    });
+                    
+                    removeThinkingMessage();
+                    
+                    const data = await response.json();
+                    conversationId = data.conversation_id;
+                    
+                    // 获取消息内容，处理会话2和3的返回格式
+                    const messageContent = data.message || data.response;
+                    
+                    const botMessage = document.createElement('div');
+                    botMessage.className = 'message bot-message';
+                    messageList.appendChild(botMessage);
+                    messageList.scrollTop = messageList.scrollHeight;
+                    
+                    // 使用打字机效果
+                    await typeMessage(botMessage, messageContent, 20);
+                    
+                    // 保存消息到数组
+                    messages.push({ role: 'bot', content: messageContent, timestamp: Date.now() });
+                    saveConversationState();
+                    
+                    // 移除自动跳转到计划页面的逻辑
+                    // 只有当对话结束时才进行跳转
+
+                    
+                    if (messageContent.includes('对话结束') || messageContent.includes('今天的谈话就到这里')) {
+                        // 添加提示信息
+                        addMessage('bot', '请稍等，正在依据对话历史生成你的运动计划，你可以前往"我的计划"界面查看计划');
+                        
+                        // 调用API生成运动计划总结
+                        fetch('/api/generate-plan', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                user_info: userInfo,
+                                conversation_id: conversationId
+                            })
+                        })
+                        .then(response => response.json())
+                        .then(planData => {
+                            if (planData.success) {
+                                // 保存运动计划
+                                localStorage.setItem('activityPlan', planData.plan);
+                                
+                                // 保存当前对话到历史记录
+                                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.number}`;
+                                let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                                history.push({
+                                    id: conversationId,
+                                    timestamp: new Date().toISOString(),
+                                    created_at: new Date().toISOString(),
+                                    session: userInfo.session,
+                                    context: planData.plan.substring(0, 100) + '...'
+                                });
+                                localStorage.setItem(storageKey, JSON.stringify(history));
+                                
+                                setTimeout(() => {
+                                    window.location.href = '/plan';
+                                }, 2000);
+                            } else {
+                                // 如果生成计划失败，使用默认逻辑
+                                let planText = messageContent;
+                                // 移除结尾的"对话结束"等文本
+                                const endKeywords = ['对话结束', '今天的谈话就到这里', '下次见', '再见'];
+                                for (const keyword of endKeywords) {
+                                    if (planText.includes(keyword)) {
+                                        const index = planText.indexOf(keyword);
+                                        planText = planText.substring(0, index).trim();
+                                        break;
+                                    }
+                                }
+                                
+                                // 保存运动计划
+                                localStorage.setItem('activityPlan', planText);
+                                
+                                // 保存当前对话到历史记录
+                                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.number}`;
+                                let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                                history.push({
+                                    id: conversationId,
+                                    timestamp: new Date().toISOString(),
+                                    created_at: new Date().toISOString(),
+                                    session: userInfo.session,
+                                    context: planText.substring(0, 100) + '...'
+                                });
+                                localStorage.setItem(storageKey, JSON.stringify(history));
+                                
+                                setTimeout(() => {
+                                    window.location.href = '/plan';
+                                }, 2000);
+                            }
+                        })
+                        .catch(error => {
+                            console.error('生成计划失败', error);
+                            // 失败时使用默认逻辑
+                            let planText = messageContent;
+                            // 移除结尾的"对话结束"等文本
+                            const endKeywords = ['对话结束', '今天的谈话就到这里', '下次见', '再见'];
+                            for (const keyword of endKeywords) {
+                                if (planText.includes(keyword)) {
+                                    const index = planText.indexOf(keyword);
+                                    planText = planText.substring(0, index).trim();
+                                    break;
+                                }
+                            }
+                            
+                            // 保存运动计划
+                            localStorage.setItem('activityPlan', planText);
+                            
+                            // 保存当前对话到历史记录
+                            const storageKey = `conversationHistory_${userInfo.name}_${userInfo.number}`;
+                            let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
+                            history.push({
+                                id: conversationId,
+                                timestamp: new Date().toISOString(),
+                                created_at: new Date().toISOString(),
+                                session: userInfo.session,
+                                context: planText.substring(0, 100) + '...'
+                            });
+                            localStorage.setItem(storageKey, JSON.stringify(history));
+                            
+                            setTimeout(() => {
+                                window.location.href = '/plan';
+                            }, 2000);
+                        });
+                    }
+                    
+                } catch (error) {
+                    console.error('发送消息失败', error);
+                    removeThinkingMessage();
+                    addMessage('bot', '抱歉，我现在无法处理你的请求。请稍后再试。');
+                } finally {
+                    isTyping = false;
+                    sendBtn.disabled = false;
+                    messageInput.disabled = false;
+                    messageInput.focus();
+                }
+            });
+            
+            // 在页面离开时保存对话状态
+            window.addEventListener('beforeunload', function(e) {
+                saveConversationState();
+                if (isTyping) {
+                    e.preventDefault();
+                    e.returnValue = '正在生成回复，请稍等片刻再离开页面';
+                    return '正在生成回复，请稍等片刻再离开页面';
+                }
+            });
+            
+            loadPreviousContext();
+            
+            // 导航链接事件处理
+            const navLinks = document.querySelectorAll('.navbar-menu a');
+            navLinks.forEach(link => {
+                link.addEventListener('click', function(e) {
+                    if (isTyping) {
+                        e.preventDefault();
+                        alert('正在生成回复，请稍等片刻再导航');
+                    }
+                });
+            });
+            
+            // 新对话按钮事件
+            newConversationBtn.addEventListener('click', function() {
+                if (isTyping) {
+                    alert('正在生成回复，请稍等片刻再开始新对话');
+                    return;
+                }
+                
+                if (confirm('确定要开始新对话吗？')) {
+                    // 清空本地存储
+                    localStorage.removeItem('conversationHistory');
+                    localStorage.removeItem('activityPlan');
+                    const storageKey = `conversationState_${userInfo.name}_${userInfo.number}_${userInfo.session}`;
+                    localStorage.removeItem(storageKey);
+                    
+                    // 清空当前页面的消息列表
+                    messageList.innerHTML = '';
+                    messages = [];
+                    
+                    // 重置会话ID
+                    conversationId = null;
+                    
+                    // 重新加载开场白
+                    loadPreviousContext();
+                    
+                    alert('已开始新对话');
+                }
+            });
+        });
+    </script>
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="contact-section">
+                <span>联系我们</span>
+                <div class="wechat-container">
+                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
+                </div>
+            </div>
+            <div class="copyright">2026 北京大学公共卫生学院开发</div>
+        </div>
+    </footer>
+</body>
+</html>
