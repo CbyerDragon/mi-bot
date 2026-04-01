@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>相关信息询问 - 智能运动助手</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">智能运动助手</div>
+            <ul class="navbar-menu">
+                <li><a href="/">首页</a></li>
+                <li><a href="/chat">对话</a></li>
+                <li><a href="/history">对话历史</a></li>
+                <li><a href="/plan">我的计划</a></li>
+            </ul>
+        </div>
+    </nav>
+    <div class="container">
+        <h1>相关信息询问</h1>
+        <form id="information-form">
+            <div class="form-group">
+                <label for="height">身高（单位：厘米）</label>
+                <input type="number" id="height" name="height" required placeholder="请输入您的身高">
+            </div>
+            <div class="form-group">
+                <label for="weight">体重（单位：公斤）</label>
+                <input type="number" id="weight" name="weight" required placeholder="请输入您的体重">
+            </div>
+            <div class="form-group">
+                <label for="age">年龄</label>
+                <input type="number" id="age" name="age" required placeholder="请输入您的年龄">
+            </div>
+            <div class="form-group">
+                <label for="gender">性别</label>
+                <select id="gender" name="gender" required>
+                    <option value="">请选择</option>
+                    <option value="男">男</option>
+                    <option value="女">女</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="activity">您平时会做什么运动</label>
+                <input type="text" id="activity" name="activity" required placeholder="请描述您平时做的运动">
+            </div>
+            <div class="form-group">
+                <label for="time">每天大概运动多久（单位：分钟/天）</label>
+                <input type="number" id="time" name="time" required placeholder="请输入您每天的运动时间">
+            </div>
+            <div style="text-align: center; margin-top: 30px;">
+                <button type="submit" class="btn">提交</button>
+            </div>
+        </form>
+    </div>
+    <script src="/static/js/information.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+            
+            if (!userInfo.name || !userInfo.number) {
+                window.location.href = '/identity';
+                return;
+            }
+            
+            if (userInfo.session !== 1) {
+                window.location.href = '/chat';
+                return;
+            }
+            
+            function handleNavigation(e) {
+                e.preventDefault();
+                const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+                
+                if (!userInfo.name || !userInfo.number) {
+                    window.location.href = '/identity';
+                    return;
+                }
+                
+                if (userInfo.session === 1) {
+                    const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
+                    if (!userDetails.height || !userDetails.weight || !userDetails.age) {
+                        window.location.href = '/information';
+                        return;
+                    }
+                }
+                
+                window.location.href = '/chat';
+            }
+            
+            const navLinks = document.querySelectorAll('.navbar-menu a');
+            navLinks.forEach(link => {
+                if (link.textContent.trim() === '对话') {
+                    link.addEventListener('click', handleNavigation);
+                }
+            });
+        });
+    </script>
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="contact-section">
+                <span>联系我们</span>
+                <div class="wechat-container">
+                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
+                </div>
+            </div>
+            <div class="copyright">2026 北京大学公共卫生学院开发</div>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>运动计划 - 智能运动助手</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .plan-details {
+            background-color: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #4CAF50;
+            margin: 20px 0;
+            line-height: 1.6;
+        }
+        .plan-details p {
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">智能运动助手</div>
+            <ul class="navbar-menu">
+                <li><a href="/">首页</a></li>
+                <li><a href="/chat">对话</a></li>
+                <li><a href="/history">对话历史</a></li>
+                <li><a href="/plan">我的计划</a></li>
+            </ul>
+        </div>
+    </nav>
+    <div class="container">
+        <h1>您的运动计划</h1>
+        <div class="plan-card fade-in" id="plan-content">
+            <h2>正在生成计划...</h2>
+        </div>
+        <div class="btn-container" id="btn-container">
+            <a href="/history" class="btn">查看历史记录</a>
+            <button id="next-conversation-btn" class="btn" style="margin-left: 10px;">开始下一次对话</button>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const plan = localStorage.getItem('activityPlan');
+            const planContent = document.getElementById('plan-content');
+            const btnContainer = document.getElementById('btn-container');
+            const nextConversationBtn = document.getElementById('next-conversation-btn');
+            
+            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+            
+            if (plan) {
+                parseAndDisplayPlan(plan);
+                
+                // 更新下一次对话按钮
+                if (nextConversationBtn) {
+                    // 根据当前会话次数设置按钮文本
+                    if (userInfo.session === 1) {
+                        nextConversationBtn.textContent = '开始第二次对话';
+                        nextConversationBtn.onclick = function() {
+                            const nextSession = userInfo.session + 1;
+                            // 跳转到身份验证页面，并传递用户信息和下一次会话次数
+                            window.location.href = `/identity?name=${encodeURIComponent(userInfo.name)}&number=${encodeURIComponent(userInfo.number)}&session=${nextSession}`;
+                        };
+                    } else if (userInfo.session === 2) {
+                        nextConversationBtn.textContent = '开始第三次对话';
+                        nextConversationBtn.onclick = function() {
+                            const nextSession = userInfo.session + 1;
+                            // 跳转到身份验证页面，并传递用户信息和下一次会话次数
+                            window.location.href = `/identity?name=${encodeURIComponent(userInfo.name)}&number=${encodeURIComponent(userInfo.number)}&session=${nextSession}`;
+                        };
+                    } else if (userInfo.session === 3) {
+                        // 隐藏额外的按钮，只保留一个查看历史记录按钮
+                        btnContainer.innerHTML = '<a href="/history" class="btn">查看历史记录</a>';
+                    }
+                }
+            } else {
+                planContent.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-icon">📋</div>
+                        <p class="empty-text">暂无运动计划</p>
+                        <p>完成对话后，系统会为您生成个性化的运动计划。</p>
+                        <a href="/chat1" class="btn" style="margin-top: 20px;">开始对话</a>
+                    </div>
+                `;
+                btnContainer.style.display = 'none';
+            }
+        });
+        
+        function parseAndDisplayPlan(planText) {
+            const planContent = document.getElementById('plan-content');
+            
+            // 处理计划文本，将Markdown格式转换为HTML
+            let html = `
+                <h2>个性化运动计划</h2>
+                <div class="plan-details">
+            `;
+            
+            // 按###分割文本
+            const sections = planText.split('### ');
+            
+            sections.forEach((section, index) => {
+                if (section.trim() === '') return;
+                
+                // 分割标题和内容
+                const parts = section.split('\n');
+                const title = parts[0].trim();
+                const content = parts.slice(1).join('\n').trim();
+                
+                // 添加标题
+                html += `<h3 style="color: #9333ea; margin-top: 20px; margin-bottom: 10px;">${title}</h3>`;
+                
+                // 处理内容，包括列表项和粗体
+                let processedContent = content
+                    // 处理粗体
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                
+                // 处理列表项
+                if (processedContent.includes('- ')) {
+                    html += '<ul style="list-style-type: disc; padding-left: 20px; margin-bottom: 15px;">';
+                    const lines = processedContent.split('\n');
+                    lines.forEach(line => {
+                        if (line.trim().startsWith('- ')) {
+                            const item = line.trim().substring(2).trim();
+                            html += `<li style="margin-bottom: 5px;">${item}</li>`;
+                        } else if (line.trim() !== '') {
+                            html += `<li style="margin-bottom: 5px;">${line.trim()}</li>`;
+                        }
+                    });
+                    html += '</ul>';
+                } else {
+                    // 处理普通文本
+                    html += `<p style="margin-bottom: 15px;">${processedContent}</p>`;
+                }
+            });
+            
+            // 添加问卷链接
+            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+            if (userInfo.session === 1) {
+                html += `
+                    <div style="margin-top: 30px; padding: 20px; background-color: #f3e8ff; border-radius: 12px; border: 1px solid #ddd6fe;">
+                        <h3 style="color: #9333ea; margin-bottom: 15px;">即时后测问卷</h3>
+                        <p style="margin-bottom: 15px;">请完成以下问卷，帮助我们了解您的情况：</p>
+                        <a href="https://wenjuanxingdenglu.wjx.cn/vm/PlpCbMf.aspx" target="_blank" class="btn" style="display: inline-block; margin-top: 10px;">填写问卷</a>
+                    </div>
+                `;
+            } else if (userInfo.session === 2) {
+                html += `
+                    <div style="margin-top: 30px; padding: 20px; background-color: #dbeafe; border-radius: 12px; border: 1px solid #bfdbfe;">
+                        <h3 style="color: #3b82f6; margin-bottom: 15px;">3-7天后测问卷</h3>
+                        <p style="margin-bottom: 15px;">请完成以下问卷，帮助我们了解您的情况：</p>
+                        <a href="https://wenjuanxingdenglu.wjx.cn/vm/e1Ef06P.aspx" target="_blank" class="btn" style="display: inline-block; margin-top: 10px;">填写问卷</a>
+                    </div>
+                `;
+            }
+            
+            html += `
+                </div>
+            `;
+            
+            planContent.innerHTML = html;
+        }
+        
+        function handleNavigation(e) {
+            e.preventDefault();
+            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
+            
+            if (!userInfo.name || !userInfo.number) {
+                window.location.href = '/identity';
+                return;
+            }
+            
+            if (userInfo.session === 1) {
+                const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
+                if (!userDetails.height || !userDetails.weight || !userDetails.age) {
+                    window.location.href = '/information';
+                    return;
+                }
+            }
+            
+            window.location.href = `/chat${userInfo.session}`;
+        }
+        
+        const navLinks = document.querySelectorAll('.navbar-menu a');
+        navLinks.forEach(link => {
+            if (link.textContent.trim() === '对话') {
+                link.addEventListener('click', handleNavigation);
+            }
+        });
+    </script>
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="contact-section">
+                <span>联系我们</span>
+                <div class="wechat-container">
+                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
+                </div>
+            </div>
+            <div class="copyright">2026 北京大学公共卫生学院开发</div>
+        </div>
+    </footer>
+</body>
+</html>
