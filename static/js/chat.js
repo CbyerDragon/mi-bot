@@ -5,14 +5,14 @@ const newChatBtn = document.getElementById('new-chat-btn');
 const infoForm = document.getElementById('info-form');
 const chatContainer = document.getElementById('chat-container');
 const userNameInput = document.getElementById('user-name');
-const userNumberInput = document.getElementById('user-number');
+const userStudentIdInput = document.getElementById('user-student-id');
 const userSessionSelect = document.getElementById('user-session');
 const submitInfoBtn = document.getElementById('submit-info-btn');
 const nameError = document.getElementById('name-error');
-const numberError = document.getElementById('number-error');
+const studentIdError = document.getElementById('student-id-error');
 
 let conversationId = null;
-let userInfo = { name: '', number: '', session: 1, previous_context: '' };
+let userInfo = { name: '', student_id: '', session: 1, previous_context: '' };
 
 const SESSION_PROMPTS = {
     1: '您好，我是您的智能健康助手，您可以叫我"小助手"。在这一次对话里，我会专注于帮助您避免久坐、增加运动，逐步养成更健康的运动习惯。\n\n为了更完整地了解您的情况并给出更贴合的建议，请您持续和我对话，直到我主动结束本次对话为止。当对话结束时，我会在最后输出："对话结束"。\n\n那我们就从改善运动习惯这方面开始，请问有什么可以帮助您的？',
@@ -24,17 +24,17 @@ const SESSION_PROMPTS = {
 function initPage() {
     localStorage.removeItem('userInfo');
     chatContainer.style.display = 'none';
-    userInfo = { name: '', number: '', session: 1, previous_context: '' };
+    userInfo = { name: '', student_id: '', session: 1, previous_context: '' };
     infoForm.classList.remove('hidden');
 }
 
-function validateUserInfo(name, number) {
+function validateUserInfo(name, student_id) {
     let isValid = true;
-    const nameRegex = /^[a-zA-Z]+$/;
-    const numberRegex = /^[0-9]{4}$/;
+    const nameRegex = /^[\u4e00-\u9fa5a-zA-Z]+$/;
+    const studentIdRegex = /^[0-9]+$/;
 
     if (!name || !nameRegex.test(name)) {
-        nameError.textContent = '请输入有效的姓名缩写（仅字母）';
+        nameError.textContent = '请输入有效的姓名';
         userNameInput.classList.add('error');
         isValid = false;
     } else {
@@ -42,13 +42,13 @@ function validateUserInfo(name, number) {
         userNameInput.classList.remove('error');
     }
 
-    if (!number || !numberRegex.test(number)) {
-        numberError.textContent = '请输入手机号后四位数';
-        userNumberInput.classList.add('error');
+    if (!student_id || !studentIdRegex.test(student_id)) {
+        studentIdError.textContent = '请输入学号';
+        userStudentIdInput.classList.add('error');
         isValid = false;
     } else {
-        numberError.textContent = '';
-        userNumberInput.classList.remove('error');
+        studentIdError.textContent = '';
+        userStudentIdInput.classList.remove('error');
     }
 
     return isValid;
@@ -113,12 +113,12 @@ function showChatInterface(welcomeMsg) {
     addSystemMessage(welcomeMsg);
 }
 
-async function loadPreviousContext(name, number, session) {
+async function loadPreviousContext(name, student_id, session) {
     try {
         const resp = await fetch('/api/load-context', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, number, session })
+            body: JSON.stringify({ name, student_id, session })
         });
         const data = await resp.json();
         return data.context || '';
@@ -130,16 +130,16 @@ async function loadPreviousContext(name, number, session) {
 
 async function submitUserInfo() {
     const name = userNameInput.value.trim();
-    const number = userNumberInput.value.trim();
+    const student_id = userStudentIdInput.value.trim();
     const session = parseInt(userSessionSelect.value);
 
-    if (!validateUserInfo(name, number)) return;
+    if (!validateUserInfo(name, student_id)) return;
 
-    userInfo = { name, number, session, previous_context: '' };
+    userInfo = { name, student_id, session, previous_context: '' };
     localStorage.setItem('userInfo', JSON.stringify(userInfo));
 
     if (session > 1) {
-        userInfo.previous_context = await loadPreviousContext(name, number, session);
+        userInfo.previous_context = await loadPreviousContext(name, student_id, session);
     }
 
     const welcomeMsg = getWelcomeMessage(session, userInfo.previous_context);
@@ -155,18 +155,77 @@ function sendMessage() {
     sendBtn.disabled = true;
 
     const waitingId = addWaitingAnimation();
+    const assistantMessageId = 'assistant-' + Date.now();
 
-    fetch('/api/chat', {
+    const assistantMsgDiv = document.createElement('div');
+    assistantMsgDiv.id = assistantMessageId;
+    assistantMsgDiv.className = 'message assistant';
+    assistantMsgDiv.innerHTML = '<p></p>';
+    chatMessages.appendChild(assistantMsgDiv);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+
+    fetch('/api/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, conversation_id: conversationId, user_info: userInfo })
     })
-    .then(r => r.json())
-    .then(data => {
-        removeWaitingAnimation(waitingId);
-        conversationId = data.conversation_id;
-        addMessage('assistant', data.message);
-        sendBtn.disabled = false;
+    .then(response => {
+        if (!response.ok) {
+            throw new Error('Network response was not ok');
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let fullMessage = '';
+        let receivedConversationId = null;
+        let buffer = '';
+
+        function processChunk(chunk) {
+            if (chunk.done) {
+                removeWaitingAnimation(waitingId);
+                conversationId = receivedConversationId;
+                sendBtn.disabled = false;
+                return;
+            }
+
+            buffer += decoder.decode(chunk.value, { stream: true });
+
+            const lines = buffer.split('\n');
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                if (line.startsWith('event: ')) {
+                    const eventType = line.substring(6);
+                    if (i + 1 < lines.length && lines[i + 1].startsWith('data: ')) {
+                        const eventData = lines[i + 1].substring(6);
+
+                        if (eventType === 'conversation_id') {
+                            receivedConversationId = eventData;
+                        } else if (eventType === 'message') {
+                            fullMessage += eventData;
+                            const assistantMsgElement = document.getElementById(assistantMessageId);
+                            if (assistantMsgElement) {
+                                assistantMsgElement.querySelector('p').textContent = fullMessage;
+                                chatMessages.scrollTop = chatMessages.scrollHeight;
+                            }
+                        } else if (eventType === 'done') {
+                            removeWaitingAnimation(waitingId);
+                            conversationId = receivedConversationId;
+                            sendBtn.disabled = false;
+                        }
+                    }
+                }
+            }
+
+            if (lines.length > 0 && !lines[lines.length - 1].startsWith('event: ')) {
+                buffer = lines[lines.length - 1];
+            } else {
+                buffer = '';
+            }
+
+            return reader.read().then(processChunk);
+        }
+
+        return reader.read().then(processChunk);
     })
     .catch(e => {
         removeWaitingAnimation(waitingId);
@@ -179,7 +238,7 @@ function sendMessage() {
 function startNewChat() {
     conversationId = null;
     const saved = localStorage.getItem('userInfo');
-    
+
     if (saved) {
         userInfo = JSON.parse(saved);
         const welcomeMsg = getWelcomeMessage(userInfo.session, userInfo.previous_context);
@@ -191,7 +250,7 @@ function startNewChat() {
 }
 
 function handleBeforeUnload() {
-    if (conversationId && userInfo.name && userInfo.number) {
+    if (conversationId && userInfo.name && userInfo.student_id) {
         navigator.sendBeacon('/api/save-conversation', JSON.stringify({
             conversation_id: conversationId,
             user_info: userInfo

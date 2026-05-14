@@ -31,7 +31,7 @@ function refreshConversations(userInfo) {
     conversationsList.innerHTML = '<p>加载中...</p>';
     
     // Fetch conversations with user info
-    fetch(`/api/conversations?name=${encodeURIComponent(userInfo.name)}&number=${encodeURIComponent(userInfo.number)}`)
+    fetch(`/api/conversations?name=${encodeURIComponent(userInfo.name)}&student_id=${encodeURIComponent(userInfo.student_id)}`)
     .then(response => response.json())
     .then(data => {
         // Clear loading

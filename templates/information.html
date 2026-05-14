@@ -59,7 +59,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
             
-            if (!userInfo.name || !userInfo.number) {
+            if (!userInfo.name || !userInfo.birthday) {
                 window.location.href = '/identity';
                 return;
             }
@@ -73,7 +73,7 @@
                 e.preventDefault();
                 const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
                 
-                if (!userInfo.name || !userInfo.number) {
+                if (!userInfo.name || !userInfo.birthday) {
                     window.location.href = '/identity';
                     return;
                 }
@@ -102,7 +102,7 @@
             <div class="contact-section">
                 <span>联系我们</span>
                 <div class="wechat-container">
-                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/wechat.jpg" alt="微信图标" class="wechat-icon">
                     <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
                 </div>
             </div>

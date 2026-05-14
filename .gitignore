@@ -31,3 +31,11 @@ logs/
 
 # Sample data
 sample/
+
+# Documentation
+服务器部署指南.md
+需求文档.txt
+
+# Stress test
+stress_test.py
+stress_test_report_*.json

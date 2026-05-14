@@ -247,7 +247,7 @@
             
             const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
             
-            if (!userInfo.name || !userInfo.number) {
+            if (!userInfo.name || !userInfo.birthday) {
                 noHistory.style.display = 'block';
                 return;
             }
@@ -264,7 +264,7 @@
                 }
                 
                 try {
-                    const response = await fetch(`/api/conversations?name=${userInfo.name}&number=${userInfo.number}`);
+                    const response = await fetch(`/api/conversations?name=${userInfo.name}&birthday=${userInfo.birthday}`);
                     const data = await response.json();
                     
                     if (data.conversations && data.conversations.length > 0) {
@@ -280,7 +280,7 @@
             
             function loadLocalHistory() {
                 // 按用户存储对话历史
-                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.number}`;
+                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.birthday}`;
                 const history = JSON.parse(localStorage.getItem(storageKey) || '[]');
                 if (history.length > 0) {
                     displayHistory(history);
@@ -343,7 +343,7 @@
             
             async function viewConversationDetails(id) {
                 try {
-                    const response = await fetch(`/api/conversation/${id}?name=${userInfo.name}&number=${userInfo.number}`);
+                    const response = await fetch(`/api/conversation/${id}?name=${userInfo.name}&birthday=${userInfo.birthday}`);
                     const data = await response.json();
                     
                     modalBody.innerHTML = `
@@ -390,7 +390,7 @@
                 navChat.addEventListener('click', function(e) {
                     e.preventDefault();
                     const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-                    if (!userInfo.name || !userInfo.number) {
+                    if (!userInfo.name || !userInfo.birthday) {
                         window.location.href = '/identity';
                         return;
                     }
@@ -411,7 +411,7 @@
             <div class="contact-section">
                 <span>联系我们</span>
                 <div class="wechat-container">
-                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/wechat.jpg" alt="微信图标" class="wechat-icon">
                     <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
                 </div>
             </div>

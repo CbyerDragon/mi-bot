@@ -1,5 +1,8 @@
 import dataclasses
 import threading
+import asyncio
+import random
+import time
 from typing import Dict, Optional, List, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
@@ -141,25 +144,99 @@ class SessionResult(BaseModel):
 class LLM:
     def __init__(self, client, cfg: LLMConfig, system_prompt: str, name: str):
         self.client = client
-        self.clients = []  # 客户端池
+        self.clients = []  # 同步客户端池
+        self.async_clients = []  # 异步客户端池
         self.cfg = cfg
         self.system_prompt = system_prompt
         self.name = name
         self.client_index = 0  # 当前使用的客户端索引
         self._lock = threading.Lock()  # 线程锁，保护共享状态
+        
+        # 单密钥并发控制
+        self.max_concurrent_per_key = 5  # 每个密钥最大并发数
+        self._client_counters = []  # 每个客户端的当前并发计数
+        self._async_semaphores = []  # 异步信号量，控制每个密钥的并发
 
     def set_clients(self, clients):
-        """设置客户端池"""
+        """设置同步客户端池"""
         with self._lock:
             self.clients = clients
+            # 初始化并发计数器
+            self._client_counters = [0] * len(clients)
+
+    def set_async_clients(self, async_clients):
+        """设置异步客户端池"""
+        with self._lock:
+            self.async_clients = async_clients
+            # 初始化异步信号量
+            self._async_semaphores = [asyncio.Semaphore(self.max_concurrent_per_key) 
+                                     for _ in async_clients]
 
     def get_next_client(self):
-        """获取下一个客户端（轮询）- 线程安全"""
+        """获取下一个同步客户端（单密钥并发+多密钥轮询）- 线程安全"""
         with self._lock:
             if not self.clients:
                 return self.client
-            self.client_index = (self.client_index + 1) % len(self.clients)
+            
+            # 先尝试在当前密钥上增加并发
+            if self._client_counters[self.client_index] < self.max_concurrent_per_key:
+                self._client_counters[self.client_index] += 1
+                return self.clients[self.client_index]
+            
+            # 当前密钥已达最大并发，轮询到下一个
+            for _ in range(len(self.clients)):
+                self.client_index = (self.client_index + 1) % len(self.clients)
+                if self._client_counters[self.client_index] < self.max_concurrent_per_key:
+                    self._client_counters[self.client_index] += 1
+                    return self.clients[self.client_index]
+            
+            # 所有密钥都达到最大并发，返回当前密钥（会等待）
             return self.clients[self.client_index]
+
+    def release_client(self, client):
+        """释放客户端，减少并发计数"""
+        with self._lock:
+            try:
+                idx = self.clients.index(client)
+                if self._client_counters[idx] > 0:
+                    self._client_counters[idx] -= 1
+            except ValueError:
+                pass
+
+    async def get_next_async_client(self):
+        """获取下一个异步客户端（单密钥并发+多密钥轮询）- 线程安全"""
+        if not self.async_clients:
+            return None
+        
+        # 使用轮询策略选择客户端，同时尊重信号量限制
+        for _ in range(len(self.async_clients)):
+            # 获取当前索引
+            with self._lock:
+                current_idx = self.client_index
+                self.client_index = (self.client_index + 1) % len(self.async_clients)
+            
+            # 尝试获取该客户端的信号量（非阻塞）
+            try:
+                await asyncio.wait_for(
+                    self._async_semaphores[current_idx].acquire(),
+                    timeout=0.1  # 快速尝试
+                )
+                return self.async_clients[current_idx], current_idx
+            except asyncio.TimeoutError:
+                # 当前客户端信号量已满，尝试下一个
+                continue
+        
+        # 所有客户端都满了，等待第一个可用的
+        for i, semaphore in enumerate(self._async_semaphores):
+            await semaphore.acquire()
+            with self._lock:
+                self.client_index = (i + 1) % len(self.async_clients)
+            return self.async_clients[i], i
+
+    def release_async_client(self, idx):
+        """释放异步客户端的信号量"""
+        if 0 <= idx < len(self._async_semaphores):
+            self._async_semaphores[idx].release()
 
     def generate(
         self,
@@ -183,6 +260,7 @@ class LLM:
             api_messages.append(msg)
 
         last_err = None
+        current_client = None
         for attempt in range(max_retries):
             try:
                 # 获取下一个客户端
@@ -204,8 +282,15 @@ class LLM:
                 print(f"[LLM] Response received successfully")
                 content = response.choices[0].message.content.strip() or ""
                 print(f"[LLM] Response content length: {len(content)}")
+                
+                # 释放客户端
+                self.release_client(current_client)
                 return content
             except Exception as e:
+                # 释放客户端
+                if current_client:
+                    self.release_client(current_client)
+                
                 print(f"[LLM] Error generating response: {e}")
                 last_err = e
                 if attempt < max_retries - 1:
@@ -218,6 +303,177 @@ class LLM:
             raise last_err
         print("[LLM] All attempts failed. Returning empty string.")
         return ""
+
+    async def async_generate(
+        self,
+        messages: List[Dict[str, str]],
+        extra_system: Optional[str] = None,
+        max_retries: int = 3,
+        retry_base_sleep: float = 0.5,
+    ) -> str:
+        """异步生成响应 - 使用异步客户端"""
+        full_system = self.system_prompt
+        if extra_system:
+            full_system = full_system + "\n\n" + extra_system
+
+        # 构建消息列表（新版本格式）
+        api_messages = [
+            {"role": "system", "content": full_system}
+        ]
+        for msg in messages:
+            api_messages.append(msg)
+
+        last_err = None
+        current_client = None
+        client_idx = -1
+        for attempt in range(max_retries):
+            try:
+                # 获取下一个异步客户端（返回 (client, index)）
+                client_result = await self.get_next_async_client()
+                if not client_result:
+                    # 如果没有异步客户端，使用同步客户端包装
+                    current_client = self.get_next_client()
+                    # 回退到同步调用
+                    print(f"[LLM] No async clients available, falling back to sync for {self.name}")
+                    result = self.generate(messages, extra_system, max_retries - attempt, retry_base_sleep)
+                    self.release_client(current_client)
+                    return result
+                
+                current_client, client_idx = client_result
+
+                print(f"[LLM] Async Attempt {attempt+1}/{max_retries} to generate response for {self.name} using model {self.cfg.model}")
+                print(f"[LLM] System prompt length: {len(full_system)}")
+                print(f"[LLM] User messages count: {len(messages)}")
+                
+                # 使用异步API格式
+                response = await current_client.chat.completions.create(
+                    model=self.cfg.model,
+                    messages=api_messages,
+                    temperature=self.cfg.temperature,
+                    top_p=self.cfg.top_p,
+                    max_tokens=4096,
+                    stop=["\n\nUser:"]
+                )
+                
+                print(f"[LLM] Async response received successfully")
+                content = response.choices[0].message.content.strip() or ""
+                print(f"[LLM] Response content length: {len(content)}")
+                
+                # 释放客户端信号量
+                self.release_async_client(client_idx)
+                return content
+            except Exception as e:
+                # 释放客户端信号量
+                if client_idx >= 0:
+                    self.release_async_client(client_idx)
+                elif current_client:
+                    self.release_client(current_client)
+                
+                print(f"[LLM] Async error generating response: {e}")
+                last_err = e
+                if attempt < max_retries - 1:
+                    backoff = retry_base_sleep * (2 ** attempt) + random.uniform(0, 0.1)
+                    print(f"[LLM] Retrying in {backoff:.2f} seconds...")
+                    await asyncio.sleep(backoff)
+
+        if last_err:
+            print(f"[LLM] All async attempts failed. Raising last error: {last_err}")
+            raise last_err
+        print("[LLM] All async attempts failed. Returning empty string.")
+        return ""
+
+    async def async_generate_stream(
+        self,
+        messages: List[Dict[str, str]],
+        extra_system: Optional[str] = None,
+        max_retries: int = 5,
+        retry_base_sleep: float = 2.0,
+    ):
+        """异步流式生成响应 - 使用异步客户端的流式API"""
+        full_system = self.system_prompt
+        if extra_system:
+            full_system = full_system + "\n\n" + extra_system
+
+        # 构建消息列表（新版本格式）
+        api_messages = [
+            {"role": "system", "content": full_system}
+        ]
+        for msg in messages:
+            api_messages.append(msg)
+
+        last_err = None
+        client_idx = -1
+        for attempt in range(max_retries):
+            try:
+                # 获取下一个异步客户端（返回 (client, index)）
+                client_result = await self.get_next_async_client()
+                if not client_result:
+                    # 如果没有异步客户端，使用同步客户端包装
+                    current_client = self.get_next_client()
+                    # 回退到同步调用（不流式）
+                    print(f"[LLM] No async clients available, falling back to sync for {self.name}")
+                    result = self.generate(messages, extra_system, max_retries - attempt, retry_base_sleep)
+                    self.release_client(current_client)
+                    yield result
+                    return
+
+                current_client, client_idx = client_result
+
+                print(f"[LLM] Async Stream Attempt {attempt+1}/{max_retries} to generate response for {self.name} using model {self.cfg.model}")
+                print(f"[LLM] System prompt length: {len(full_system)}")
+                print(f"[LLM] User messages count: {len(messages)}")
+
+                # 使用异步流式API
+                stream = await current_client.chat.completions.create(
+                    model=self.cfg.model,
+                    messages=api_messages,
+                    temperature=self.cfg.temperature,
+                    top_p=self.cfg.top_p,
+                    max_tokens=4096,
+                    stop=["\n\nUser:"],
+                    stream=True,
+                    timeout=300.0  # 单独设置流式调用超时为5分钟
+                )
+
+                print(f"[LLM] Async stream started")
+                
+                # 流式返回每个chunk - 添加错误处理
+                try:
+                    async for chunk in stream:
+                        if chunk.choices and chunk.choices[0].delta:
+                            content = chunk.choices[0].delta.content
+                            if content:
+                                yield content
+                except Exception as stream_err:
+                    print(f"[LLM] Stream reading error (will continue): {stream_err}")
+                    # 继续返回已收集的内容
+
+                print(f"[LLM] Async stream completed successfully")
+                
+                # 释放客户端信号量
+                self.release_async_client(client_idx)
+                return
+
+            except Exception as e:
+                # 释放客户端信号量
+                if client_idx >= 0:
+                    self.release_async_client(client_idx)
+
+                print(f"[LLM] Async stream error generating response: {e}")
+                last_err = e
+                if attempt < max_retries - 1:
+                    backoff = retry_base_sleep * (2 ** attempt) + random.uniform(0, 1.0)
+                    print(f"[LLM] Retrying in {backoff:.2f} seconds...")
+                    await asyncio.sleep(backoff)
+                else:
+                    print("[LLM] All retries exhausted, attempting to yield fallback response")
+                    yield "抱歉，响应生成稍慢，请稍候..."
+
+        if last_err:
+            print(f"[LLM] All async stream attempts failed. Returning fallback response")
+            yield "抱歉，当前服务繁忙，请稍后重试。"
+        else:
+            yield "抱歉，响应生成失败，请稍后重试。"
 
 
 # -------------------------

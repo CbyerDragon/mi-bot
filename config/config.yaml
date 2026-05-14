@@ -2,7 +2,7 @@
 # API configuration
 # -------------------------
 api:
-  api_key: "sk-78da7f1daa9c4120a5aff47fac64f210"
+  api_key: ""
   api_key_env: "DEEPSEEK_API_KEY"
   api_base_url: "https://api.deepseek.com"
   store: false

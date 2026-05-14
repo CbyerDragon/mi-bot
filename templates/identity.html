@@ -5,6 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>身份确认 - 智能运动助手</title>
     <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .birthday-row {
+            display: flex;
+            gap: 15px;
+        }
+        .birthday-col {
+            flex: 1;
+        }
+        .birthday-col input {
+            width: 100%;
+        }
+        .birthday-hint {
+            display: block;
+            margin-top: 5px;
+            color: var(--text-light);
+            font-size: 0.85em;
+        }
+    </style>
 </head>
 <body>
     <nav class="navbar">
@@ -22,13 +40,29 @@
         <h1>身份确认</h1>
         <form id="identity-form">
             <div class="form-group">
-                <label for="name">姓名缩写</label>
-                <input type="text" id="name" name="name" required placeholder="请输入姓名缩写">
+                <label for="name">姓名</label>
+                <input type="text" id="name" name="name" required placeholder="请输入姓名">
             </div>
             <div class="form-group">
-                <label for="number">生日</label>
-                <input type="text" id="number" name="number" required placeholder="请输入生日，例如3月31日填写0331" maxlength="4" pattern="\d{4}">
-                <small style="display: block; margin-top: 5px; color: var(--text-light);">示例：3月31日填写0331</small>
+                <label for="student_id">学号</label>
+                <input type="text" id="student_id" name="student_id" required placeholder="请输入学号" maxlength="20">
+            </div>
+            <div class="form-group">
+                <label for="class_name">班级</label>
+                <input type="text" id="class_name" name="class_name" required placeholder="请输入班级" maxlength="50">
+            </div>
+            <div class="form-group">
+                <label>出生年月</label>
+                <div class="birthday-row">
+                    <div class="birthday-col">
+                        <input type="text" id="birth_year" name="birth_year" required placeholder="年份" maxlength="4">
+                        <span class="birthday-hint">如2010</span>
+                    </div>
+                    <div class="birthday-col">
+                        <input type="text" id="birth_month" name="birth_month" required placeholder="月份" maxlength="2">
+                        <span class="birthday-hint">如1</span>
+                    </div>
+                </div>
             </div>
             <div class="form-group">
                 <label for="session">第几次谈话</label>
@@ -37,24 +71,25 @@
                     <option value="2">第二次</option>
                     <option value="3">第三次</option>
                 </select>
+                <div id="session-hint" style="margin-top: 8px; font-size: 0.85em; color: var(--text-light);"></div>
             </div>
             <div style="text-align: center; margin-top: 30px;">
                 <button type="submit" class="btn">确认</button>
             </div>
         </form>
     </div>
-    <script src="/static/js/identity.js"></script>
+    <script src="/static/js/identity.js?v=4"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             function handleNavigation(e) {
                 e.preventDefault();
                 const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-                
-                if (!userInfo.name || !userInfo.number) {
+
+                if (!userInfo.name || !userInfo.birthday) {
                     window.location.href = '/identity';
                     return;
                 }
-                
+
                 if (userInfo.session === 1) {
                     const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
                     if (!userDetails.height || !userDetails.weight || !userDetails.age) {
@@ -62,16 +97,91 @@
                         return;
                     }
                 }
-                
+
                 window.location.href = '/chat';
             }
-            
+
             const navLinks = document.querySelectorAll('.navbar-menu a');
             navLinks.forEach(link => {
                 if (link.textContent.trim() === '对话') {
                     link.addEventListener('click', handleNavigation);
                 }
             });
+
+            // 自动检查已完成的 session
+            const nameInput = document.getElementById('name');
+            const birthYearInput = document.getElementById('birth_year');
+            const birthMonthInput = document.getElementById('birth_month');
+            const sessionSelect = document.getElementById('session');
+            const sessionHint = document.getElementById('session-hint');
+
+            async function checkCompletedSessions() {
+                const name = nameInput.value.trim();
+                const birthYear = birthYearInput.value.trim();
+                const birthMonth = birthMonthInput.value.trim();
+                
+                if (!name || !birthYear || !birthMonth) {
+                    return;
+                }
+
+                const birthday = birthYear + birthMonth.padStart(2, '0');
+                
+                try {
+                    const response = await fetch('/api/identity/restore', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: name, birthday: birthday })
+                    });
+                    const data = await response.json();
+                    
+                    // 重置所有选项
+                    const options = sessionSelect.querySelectorAll('option');
+                    options.forEach(opt => {
+                        opt.disabled = false;
+                        opt.textContent = opt.value === '1' ? '第一次' : 
+                                         opt.value === '2' ? '第二次' : '第三次';
+                    });
+                    sessionHint.textContent = '';
+
+                    if (data.success && data.data) {
+                        const completedSessions = data.data.completed_sessions || [];
+                        
+                        if (completedSessions.length > 0) {
+                            const completedText = completedSessions.map(s => {
+                                if (s === 1) return '第一次';
+                                if (s === 2) return '第二次';
+                                if (s === 3) return '第三次';
+                                return '';
+                            }).join('、');
+                            sessionHint.textContent = `已完成：${completedText}`;
+                            
+                            // 禁用已完成的 session
+                            options.forEach(opt => {
+                                const sessionVal = parseInt(opt.value);
+                                if (completedSessions.includes(sessionVal)) {
+                                    opt.disabled = true;
+                                    opt.textContent += ' ✓ 已完成';
+                                }
+                            });
+                            
+                            // 自动选择下一个未完成的 session
+                            for (let s = 1; s <= 3; s++) {
+                                if (!completedSessions.includes(s)) {
+                                    sessionSelect.value = s.toString();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.error('检查会话状态失败:', e);
+                }
+            }
+
+            // 在输入变化时检查
+            nameInput.addEventListener('blur', checkCompletedSessions);
+            birthYearInput.addEventListener('blur', checkCompletedSessions);
+            birthMonthInput.addEventListener('blur', checkCompletedSessions);
         });
     </script>
     <footer class="footer">
@@ -79,7 +189,7 @@
             <div class="contact-section">
                 <span>联系我们</span>
                 <div class="wechat-container">
-                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/wechat.jpg" alt="微信图标" class="wechat-icon">
                     <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
                 </div>
             </div>

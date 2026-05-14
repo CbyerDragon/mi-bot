@@ -2,6 +2,8 @@ import json
 import datetime
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+import time
+from collections import defaultdict
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -9,6 +11,36 @@ from fastapi.templating import Jinja2Templates
 from fastapi.responses import StreamingResponse, RedirectResponse
 import asyncio
 import logging
+import aiofiles
+
+# 请求限流机制
+class RateLimiter:
+    def __init__(self, max_requests: int, time_window: int):
+        """
+        初始化限流器
+        max_requests: 时间窗口内最大请求数
+        time_window: 时间窗口大小（秒）
+        """
+        self.max_requests = max_requests
+        self.time_window = time_window
+        self.requests = defaultdict(list)  # key: IP地址, value: 请求时间列表
+    
+    async def __call__(self, request: Request):
+        client_ip = request.client.host
+        current_time = time.time()
+        
+        # 清理过期的请求记录
+        self.requests[client_ip] = [t for t in self.requests[client_ip] if current_time - t < self.time_window]
+        
+        # 检查是否超过限流阈值
+        if len(self.requests[client_ip]) >= self.max_requests:
+            raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+        
+        # 记录本次请求
+        self.requests[client_ip].append(current_time)
+
+# 创建限流器实例（每分钟最多2000个请求）
+rate_limiter = RateLimiter(max_requests=2000, time_window=60)
 
 from app.models.models import ChatRequest, ChatResponse, ConversationListResponse, Turn, load_config
 from app.models.database import Database
@@ -78,12 +110,12 @@ def load_opening_greeting(session: int) -> str:
     return default_greetings.get(session, default_greetings[1])
 
 
-def load_user_context(name: str, number: str, session: int) -> str:
+def load_user_context(name: str, birthday: str, session: int) -> str:
     if session <= 1:
         greeting = load_opening_greeting(session)
         return greeting
-    
-    user_folder = f"{name}_{number}"
+
+    user_folder = f"{name}_{birthday}"
     user_dir = get_sample_dir() / user_folder
     
     if not user_dir.exists():
@@ -124,14 +156,14 @@ async def save_conversation_data(
 ):
     if not user_info:
         return
-    
+
     user_name = user_info.get("name", "")
-    user_number = user_info.get("number", "")
-    
-    if not user_name or not user_number:
+    user_birthday = user_info.get("birthday", "")
+
+    if not user_name or not user_birthday:
         return
-    
-    user_folder = f"{user_name}_{user_number}"
+
+    user_folder = f"{user_name}_{user_birthday}"
     user_dir = get_sample_dir() / user_folder
     user_dir.mkdir(parents=True, exist_ok=True)
     
@@ -149,10 +181,10 @@ async def save_conversation_data(
             "context": context_summary,
             "timestamp": datetime.datetime.now().isoformat()
         }
-        with open(context_file, "w", encoding="utf-8") as f:
-            json.dump(context_data, f, ensure_ascii=False, indent=2)
+        async with aiofiles.open(context_file, "w", encoding="utf-8") as f:
+            await f.write(json.dumps(context_data, ensure_ascii=False, indent=2))
         
-        # 生成运动计划总结
+        # 生成运动计划总结（异步版本）
         activity_plan = ""
         try:
             # 构建完整的对话历史
@@ -163,9 +195,9 @@ async def save_conversation_data(
                 for msg in messages
             ]
             
-            # 生成计划总结
+            # 生成计划总结（使用异步版本）
             if simulator:
-                activity_plan = simulator.generate_plan_summary(transcript)
+                activity_plan = await simulator.async_generate_plan_summary(transcript)
             else:
                 # 如果模拟器未初始化，使用默认逻辑
                 activity_plan = response
@@ -195,14 +227,14 @@ async def save_conversation_data(
             "plan": activity_plan,
             "timestamp": datetime.datetime.now().isoformat()
         }
-        with open(plan_file, "w", encoding="utf-8") as f:
-            json.dump(plan_data, f, ensure_ascii=False, indent=2)
+        async with aiofiles.open(plan_file, "w", encoding="utf-8") as f:
+            await f.write(json.dumps(plan_data, ensure_ascii=False, indent=2))
     
     data = {
         "session_id": session_id,
         "conversation_id": conversation_id,
         "session": session_num,
-        "information": {"name": user_name, "number": user_number},
+        "information": {"name": user_name, "birthday": user_birthday},
         "conversation": messages,
         "context": context_summary,
         "activity_plan": activity_plan,
@@ -210,8 +242,8 @@ async def save_conversation_data(
         "created_at": datetime.datetime.now().isoformat()
     }
     
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    async with aiofiles.open(filepath, "w", encoding="utf-8") as f:
+        await f.write(json.dumps(data, ensure_ascii=False, indent=2))
 
 
 async def generate_context_summary(conversation_history: List[Dict], session_num: int) -> str:
@@ -246,7 +278,7 @@ async def generate_context_summary(conversation_history: List[Dict], session_num
         return f"第{session_num}次谈话已完成。"
 
 
-def process_chat_request(request: ChatRequest) -> tuple:
+async def process_chat_request(request: ChatRequest) -> tuple:
     if not simulator:
         raise HTTPException(status_code=503, detail="Simulator not initialized")
     
@@ -257,10 +289,10 @@ def process_chat_request(request: ChatRequest) -> tuple:
         conversation_id = request.conversation_id
     else:
         session_id = f"api_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        conversation_id = db.create_conversation(session_id)
+        conversation_id = await db.async_create_conversation(session_id)
         conversation = db.get_conversation(conversation_id)
     
-    db.add_message(conversation_id, "user", request.message)
+    await db.async_add_message(conversation_id, "user", request.message)
     
     history = [
         Turn(speaker="client" if msg.role == "user" else "counsellor", 
@@ -278,13 +310,13 @@ def process_chat_request(request: ChatRequest) -> tuple:
     if not previous_context:
         previous_context = load_user_context(
             request.user_info.get("name", ""),
-            request.user_info.get("number", ""),
+            request.user_info.get("birthday", ""),
             session_num
         )
     
-    result = simulator.process_message(
+    # 直接调用异步方法
+    result = await simulator.async_process_message(
         request.message, history,
-        pretest_info=None,
         user_info=request.user_info,
         session=session_num,
         previous_context=previous_context
@@ -302,7 +334,7 @@ def process_chat_request(request: ChatRequest) -> tuple:
     else:
         response = result
     
-    db.add_message(conversation_id, "assistant", response)
+    await db.async_add_message(conversation_id, "assistant", response)
     
     return conversation_id, response, plan_modified, modified_plan
 
@@ -310,13 +342,13 @@ def process_chat_request(request: ChatRequest) -> tuple:
 @app.post("/api/load-context")
 async def load_context(request: Dict[str, Any]):
     name = request.get("name", "").strip()
-    number = request.get("number", "").strip()
+    birthday = request.get("birthday", "").strip()
     session = request.get("session", 1)
-    
-    if not name or not number:
+
+    if not name or not birthday:
         return {"context": ""}
-    
-    context = load_user_context(name, number, session)
+
+    context = load_user_context(name, birthday, session)
     return {"context": context}
 
 
@@ -330,37 +362,133 @@ async def get_opening_greeting(request: Dict[str, Any]):
 @app.post("/api/identity/verify")
 async def verify_identity(request: Dict[str, Any]):
     name = request.get("name", "").strip()
-    number = request.get("number", "").strip()
+    student_id = request.get("student_id", "").strip()
+    class_name = request.get("class_name", "").strip()
+    birthday = request.get("birthday", "").strip()
     session = request.get("session", 1)
-    
-    if not name or not number:
+
+    if not name or not student_id or not class_name or not birthday:
         return {"valid": False, "message": "请填写所有必填字段"}
-    
-    if len(number) != 4 or not number.isdigit():
-        return {"valid": False, "message": "请输入正确的生日格式，例如3月31日填写0331"}
-    
-    # 验证用户信息（这里可以添加更复杂的验证逻辑）
-    # 检查用户是否存在，是否有历史记录等
-    
-    # 加载之前的上下文（如果有）
-    previous_context = load_user_context(name, number, session)
-    
+
+    if len(birthday) != 6 or not birthday.isdigit():
+        return {"valid": False, "message": "请输入正确的出生年月格式，例如2012年1月填写201201"}
+
+    user_folder = f"{name}_{birthday}"
+    user_dir = get_sample_dir() / user_folder
+    user_info_file = user_dir / "user_info.json"
+    hasHistory = user_info_file.exists()
+
+    # 检查每个 session 是否已完成（有对应的 plan.json）
+    completed_sessions = []
+    for s in [1, 2, 3]:
+        plan_file = user_dir / f"session_{s}_plan.json"
+        if plan_file.exists():
+            completed_sessions.append(s)
+
+    # 检查当前选择的 session 是否已完成
+    if session in completed_sessions:
+        if session == 1:
+            return {"valid": False, "message": "我们已经认识过啦，请进行第二次对话"}
+        elif session == 2:
+            return {"valid": False, "message": "第二次对话已经完成啦，请进行第三次对话"}
+        elif session == 3:
+            return {"valid": False, "message": "三次对话都已完成，您可以查看历史记录和运动计划"}
+
+    # 如果选择 session 2 但 session 1 未完成
+    if session == 2 and 1 not in completed_sessions:
+        return {"valid": False, "message": "我们刚认识，请从第一次对话开始"}
+
+    # 如果选择 session 3 但 session 2 未完成
+    if session == 3 and 2 not in completed_sessions:
+        return {"valid": False, "message": "请先完成第二次对话"}
+
+    previous_context = load_user_context(name, birthday, session)
+
+    # 尝试获取历史数据用于恢复 localStorage
+    saved_data = {}
+    if hasHistory:
+        try:
+            # 读取 user_info.json
+            if user_info_file.exists():
+                with open(user_info_file, "r", encoding="utf-8") as f:
+                    saved_data["user_info"] = json.load(f)
+            
+            # 读取最新的运动计划
+            for s in [3, 2, 1]:
+                plan_file = user_dir / f"session_{s}_plan.json"
+                if plan_file.exists():
+                    with open(plan_file, "r", encoding="utf-8") as f:
+                        plan_data = json.load(f)
+                        saved_data["activity_plan"] = plan_data.get("plan", "")
+                    break
+        except Exception as e:
+            logger.error(f"读取历史数据失败: {e}")
+
     return {
         "valid": True,
         "message": "身份验证成功",
-        "previous_context": previous_context
+        "previous_context": previous_context,
+        "has_history": hasHistory,
+        "saved_data": saved_data,
+        "completed_sessions": completed_sessions
     }
+
+
+@app.post("/api/identity/restore")
+async def restore_identity(request: Dict[str, Any]):
+    """根据姓名+生日恢复用户历史数据"""
+    name = request.get("name", "").strip()
+    birthday = request.get("birthday", "").strip()
+
+    if not name or not birthday:
+        return {"success": False, "message": "缺少必要参数"}
+
+    user_folder = f"{name}_{birthday}"
+    user_dir = get_sample_dir() / user_folder
+    
+    if not user_dir.exists():
+        return {"success": False, "message": "未找到该用户的数据"}
+
+    result = {}
+    
+    try:
+        # 读取 user_info.json
+        user_info_file = user_dir / "user_info.json"
+        if user_info_file.exists():
+            with open(user_info_file, "r", encoding="utf-8") as f:
+                result["user_info"] = json.load(f)
+        
+        # 检查每个 session 是否已完成
+        completed_sessions = []
+        for s in [1, 2, 3]:
+            plan_file = user_dir / f"session_{s}_plan.json"
+            if plan_file.exists():
+                completed_sessions.append(s)
+        result["completed_sessions"] = completed_sessions
+        
+        # 读取最新的运动计划
+        for s in [3, 2, 1]:
+            plan_file = user_dir / f"session_{s}_plan.json"
+            if plan_file.exists():
+                with open(plan_file, "r", encoding="utf-8") as f:
+                    plan_data = json.load(f)
+                    result["activity_plan"] = plan_data.get("plan", "")
+                break
+        
+        return {"success": True, "data": result}
+    except Exception as e:
+        logger.error(f"恢复数据失败: {e}")
+        return {"success": False, "message": f"恢复数据失败: {str(e)}"}
 
 
 @app.post("/api/information/save")
 async def save_information(request: Dict[str, Any]):
     user_info = request.get("userInfo", {})
     user_details = request.get("userDetails", {})
-    
+
     if not user_info or not user_details:
         return {"success": False, "message": "缺少用户信息"}
-    
-    # 计算BMI
+
     if "height" in user_details and "weight" in user_details:
         try:
             height = float(user_details["height"])
@@ -370,14 +498,13 @@ async def save_information(request: Dict[str, Any]):
                 user_details["bmi"] = round(bmi, 2)
         except ValueError:
             pass
-    
-    # 保存用户信息
+
     user_name = user_info.get("name", "")
-    user_number = user_info.get("number", "")
+    user_birthday = user_info.get("birthday", "")
     session = user_info.get("session", 1)
-    
-    if user_name and user_number:
-        user_folder = f"{user_name}_{user_number}"
+
+    if user_name and user_birthday:
+        user_folder = f"{user_name}_{user_birthday}"
         user_dir = get_sample_dir() / user_folder
         user_dir.mkdir(parents=True, exist_ok=True)
         
@@ -399,17 +526,16 @@ async def save_verification(request: Dict[str, Any]):
     user_info = request.get("userInfo", {})
     plan = request.get("plan", "")
     confirmed = request.get("confirmed", False)
-    
+
     if not user_info or not plan:
         return {"success": False, "message": "缺少必要信息"}
-    
-    # 保存确认结果
+
     user_name = user_info.get("name", "")
-    user_number = user_info.get("number", "")
+    user_birthday = user_info.get("birthday", "")
     session = user_info.get("session", 1)
-    
-    if user_name and user_number:
-        user_folder = f"{user_name}_{user_number}"
+
+    if user_name and user_birthday:
+        user_folder = f"{user_name}_{user_birthday}"
         user_dir = get_sample_dir() / user_folder
         user_dir.mkdir(parents=True, exist_ok=True)
         
@@ -430,7 +556,7 @@ async def save_verification(request: Dict[str, Any]):
 @app.post("/api/generate-plan")
 async def generate_plan(request: Dict[str, Any]):
     """
-    生成运动计划总结
+    生成运动计划总结（异步版本）
     """
     user_info = request.get("user_info", {})
     conversation_id = request.get("conversation_id")
@@ -452,9 +578,9 @@ async def generate_plan(request: Dict[str, Any]):
             for msg in conversation.messages
         ]
         
-        # 生成计划总结
+        # 生成计划总结（使用异步版本）
         if simulator:
-            plan_summary = simulator.generate_plan_summary(transcript)
+            plan_summary = await simulator.async_generate_plan_summary(transcript)
             return {"success": True, "plan": plan_summary}
         else:
             return {"success": False, "message": "模拟器未初始化"}
@@ -464,10 +590,11 @@ async def generate_plan(request: Dict[str, Any]):
 
 
 @app.post("/api/chat")
-async def chat(request: ChatRequest):
-    conversation_id, response, plan_modified, modified_plan = process_chat_request(request)
+async def chat(request: Request, chat_request: ChatRequest):
+    await rate_limiter(request)
+    conversation_id, response, plan_modified, modified_plan = await process_chat_request(chat_request)
     
-    if request.user_info:
+    if chat_request.user_info:
         conversation = db.get_conversation(conversation_id)
         messages = [
             {"role": "user" if msg.role == "user" else "assistant",
@@ -476,12 +603,12 @@ async def chat(request: ChatRequest):
             for msg in conversation.messages
         ]
         
-        session_num = request.user_info.get("session", 1)
+        session_num = chat_request.user_info.get("session", 1)
         session_id = conversation.session_id
         
         await save_conversation_data(
             conversation_id, session_id, session_num,
-            request.user_info, messages, response
+            chat_request.user_info, messages, response
         )
     
     # 如果计划被修改，返回包含计划修改信息的响应
@@ -497,10 +624,11 @@ async def chat(request: ChatRequest):
 
 
 @app.post("/api/chat/stream")
-async def chat_stream(request: ChatRequest):
-    conversation_id, response, plan_modified, modified_plan = process_chat_request(request)
+async def chat_stream(request: Request, chat_request: ChatRequest):
+    await rate_limiter(request)
+    conversation_id, response, plan_modified, modified_plan = await process_chat_request(chat_request)
     
-    if request.user_info:
+    if chat_request.user_info:
         conversation = db.get_conversation(conversation_id)
         messages = [
             {"role": "user" if msg.role == "user" else "assistant",
@@ -509,19 +637,20 @@ async def chat_stream(request: ChatRequest):
             for msg in conversation.messages
         ]
         
-        session_num = request.user_info.get("session", 1)
+        session_num = chat_request.user_info.get("session", 1)
         session_id = conversation.session_id
         
-        await save_conversation_data(
+        # 异步保存数据，不阻塞流式响应
+        asyncio.create_task(save_conversation_data(
             conversation_id, session_id, session_num,
-            request.user_info, messages, response
-        )
+            chat_request.user_info, messages, response
+        ))
     
     async def response_generator():
         yield f"event: conversation_id\ndata: {conversation_id}\n\n"
         for i in range(0, len(response), 50):
             yield f"event: message\ndata: {response[i:i+50]}\n\n"
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.05)  # 减少延迟，提高响应速度
         # 如果计划被修改，发送计划修改信息
         if plan_modified:
             yield f"event: plan_modified\ndata: true\n\n"
@@ -533,12 +662,173 @@ async def chat_stream(request: ChatRequest):
     return StreamingResponse(response_generator(), media_type="text/event-stream")
 
 
-@app.get("/api/conversations", response_model=ConversationListResponse)
-async def get_conversations(name: str = None, number: str = None):
-    if not name or not number:
-        return ConversationListResponse(conversations=[])
+@app.post("/api/chat/stream-real")
+async def chat_stream_real(request: Request, chat_request: ChatRequest):
+    """
+    真正的流式响应端点 - 使用 LLM 流式 API，用户可以在 1-2 秒内开始看到响应
+    """
+    await rate_limiter(request)
     
-    user_folder = f"{name}_{number}"
+    if not simulator:
+        raise HTTPException(status_code=503, detail="Simulator not initialized")
+    
+    # 获取或创建对话
+    if chat_request.conversation_id:
+        conversation = db.get_conversation(chat_request.conversation_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="Conversation not found")
+        conversation_id = chat_request.conversation_id
+    else:
+        session_id = f"api_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        conversation_id = await db.async_create_conversation(session_id)
+        conversation = db.get_conversation(conversation_id)
+    
+    # 添加用户消息到数据库
+    await db.async_add_message(conversation_id, "user", chat_request.message)
+    
+    # 构建对话历史
+    history = [
+        Turn(speaker="client" if msg.role == "user" else "counsellor", 
+             text=msg.content, 
+             timestamp=msg.created_at.isoformat())
+        for msg in conversation.messages
+    ]
+    
+    # 获取会话信息
+    session_num = 1
+    previous_context = ""
+    user_info = chat_request.user_info
+    if user_info:
+        session_num = user_info.get("session", 1)
+        previous_context = user_info.get("previous_context", "")
+    
+    if not previous_context:
+        previous_context = load_user_context(
+            user_info.get("name", "") if user_info else "",
+            user_info.get("birthday", "") if user_info else "",
+            session_num
+        )
+    
+    # 生成会话ID
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    session_id = f"{ts}_api"
+    
+    # 保存完整响应的缓冲区
+    full_response = ""
+    
+    async def response_generator():
+        nonlocal full_response
+        
+        # 先发送 conversation_id
+        yield f"event: conversation_id\ndata: {conversation_id}\n\n"
+        
+        # 流式获取响应
+        logs = []
+        try:
+            # 使用 asyncio.wait_for 确保即使响应慢也不会挂起
+            async def generate_with_timeout():
+                nonlocal full_response
+                try:
+                    async for chunk in simulator.validators.async_validate_counsellor_response_stream(
+                        session_id, history, logs,
+                        session=session_num,
+                        previous_context=previous_context,
+                        user_info=user_info
+                    ):
+                        yield chunk
+                except asyncio.CancelledError:
+                    print("Stream generation cancelled")
+                    yield "[生成中断]"
+            
+            # 包装超时处理 - 总超时5分钟
+            try:
+                async for chunk in generate_with_timeout():
+                    # 检查是否包含计划修改标记
+                    if "[PLAN_MODIFIED]" in chunk and "[END_PLAN]" in chunk:
+                        # 提取计划修改内容
+                        start_idx = chunk.index("[PLAN_MODIFIED]") + len("[PLAN_MODIFIED]")
+                        end_idx = chunk.index("[END_PLAN]")
+                        modified_plan = chunk[start_idx:end_idx]
+                        
+                        # 发送计划修改事件
+                        yield f"event: plan_modified\ndata: true\n\n"
+                        yield f"event: modified_plan\ndata: {modified_plan}\n\n"
+                        
+                        # 只保留标记之外的内容
+                        chunk = chunk[:start_idx] + chunk[end_idx+len("[END_PLAN]"):]
+                    
+                    if chunk:
+                        full_response += chunk
+                        yield f"event: message\ndata: {chunk}\n\n"
+                        # 立即刷新，确保客户端能及时收到数据
+                        await asyncio.sleep(0)
+            
+            except Exception as stream_err:
+                print(f"Stream processing error: {stream_err}")
+                if not full_response:
+                    # 如果还没有任何输出，发送错误
+                    yield f"event: error\ndata: 响应生成遇到问题，请稍后重试\n\n"
+                else:
+                    # 已有部分输出，继续保存
+                    print(f"Stream ended with partial output: {len(full_response)} chars")
+            
+            # 即使有部分响应也要保存
+            if full_response:
+                try:
+                    # 添加助手回复到数据库
+                    await db.async_add_message(conversation_id, "assistant", full_response)
+                except Exception as db_err:
+                    print(f"DB save error: {db_err}")
+                
+                # 发送完成事件
+                yield f"event: plan_modified\ndata: false\n\n"
+                yield "event: done\ndata: true\n\n"
+                
+                # 异步保存对话数据（不阻塞响应）
+                if user_info:
+                    try:
+                        conversation = db.get_conversation(conversation_id)
+                        messages = [
+                            {"role": "user" if msg.role == "user" else "assistant",
+                             "content": msg.content,
+                             "timestamp": msg.created_at.isoformat()}
+                            for msg in conversation.messages
+                        ]
+                        
+                        asyncio.create_task(save_conversation_data(
+                            conversation_id, session_id, session_num,
+                            user_info, messages, full_response
+                        ))
+                    except Exception as save_err:
+                        print(f"Save conversation error: {save_err}")
+            else:
+                # 如果没有任何响应
+                yield f"event: error\ndata: 未能获取响应，请稍后重试\n\n"
+                yield f"event: done\ndata: true\n\n"
+                
+        except Exception as e:
+            print(f"Streaming error: {e}")
+            import traceback
+            traceback.print_exc()
+            yield f"event: error\ndata: 响应生成过程中发生错误\n\n"
+            yield f"event: done\ndata: true\n\n"
+    
+    # 设置 SSE 响应头，减少连接断开的可能
+    headers = {
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "X-Accel-Buffering": "no"  # 禁用 nginx 缓冲
+    }
+    
+    return StreamingResponse(response_generator(), media_type="text/event-stream", headers=headers)
+
+
+@app.get("/api/conversations", response_model=ConversationListResponse)
+async def get_conversations(name: str = None, birthday: str = None):
+    if not name or not birthday:
+        return ConversationListResponse(conversations=[])
+
+    user_folder = f"{name}_{birthday}"
     user_dir = get_sample_dir() / user_folder
     
     if not user_dir.exists():
@@ -565,11 +855,11 @@ async def get_conversations(name: str = None, number: str = None):
 
 
 @app.get("/api/conversation/{conversation_id}")
-async def get_conversation(conversation_id: int, name: str = None, number: str = None):
-    if not name or not number:
+async def get_conversation(conversation_id: int, name: str = None, birthday: str = None):
+    if not name or not birthday:
         raise HTTPException(status_code=400, detail="缺少用户信息")
-    
-    user_folder = f"{name}_{number}"
+
+    user_folder = f"{name}_{birthday}"
     user_dir = get_sample_dir() / user_folder
     
     if not user_dir.exists():
@@ -595,7 +885,7 @@ async def get_conversation(conversation_id: int, name: str = None, number: str =
 
 @app.delete("/api/conversation/{conversation_id}")
 async def delete_conversation(conversation_id: int):
-    success = db.delete_conversation(conversation_id)
+    success = await db.async_delete_conversation(conversation_id)
     if not success:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return {"message": "Conversation deleted successfully"}

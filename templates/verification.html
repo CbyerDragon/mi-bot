@@ -43,12 +43,12 @@
             function handleNavigation(e) {
                 e.preventDefault();
                 const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-                
-                if (!userInfo.name || !userInfo.number) {
+
+                if (!userInfo.name || !userInfo.birthday) {
                     window.location.href = '/identity';
                     return;
                 }
-                
+
                 if (userInfo.session === 1) {
                     const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
                     if (!userDetails.height || !userDetails.weight || !userDetails.age) {
@@ -56,10 +56,10 @@
                         return;
                     }
                 }
-                
+
                 window.location.href = '/chat';
             }
-            
+
             const navLinks = document.querySelectorAll('.navbar-menu a');
             navLinks.forEach(link => {
                 if (link.textContent.trim() === '对话') {
@@ -73,7 +73,7 @@
             <div class="contact-section">
                 <span>联系我们</span>
                 <div class="wechat-container">
-                    <img src="/figures/微信.jpg" alt="微信图标" class="wechat-icon">
+                    <img src="/figures/wechat.jpg" alt="微信图标" class="wechat-icon">
                     <img src="/figures/connect.png" alt="微信二维码" class="wechat-qrcode">
                 </div>
             </div>

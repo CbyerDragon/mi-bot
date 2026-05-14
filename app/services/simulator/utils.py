@@ -45,9 +45,9 @@ class Utils:
         # Create user-specific directory if user info is provided
         if user_info:
             user_name = user_info.get("name", "").strip()
-            user_number = user_info.get("number", "").strip()
-            if user_name and user_number:
-                user_folder_name = f"{user_name}_{user_number}"
+            user_birthday = user_info.get("birthday", "").strip()
+            if user_name and user_birthday:
+                user_folder_name = f"{user_name}_{user_birthday}"
                 sample_dir = sample_dir / user_folder_name
                 sample_dir.mkdir(parents=True, exist_ok=True)
         
