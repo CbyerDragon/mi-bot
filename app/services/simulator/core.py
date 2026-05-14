@@ -117,16 +117,7 @@ class MISimulator:
         # 多API密钥支持，防止并发管制
         self.api_keys = [
             api_key,
-            "sk-41aeaa95244f4efc9e14750e081bd22e",
-            "sk-cef8fa7d57c14d2ba866957f3202f002",
-            "sk-64927e15b32845c985eacb0193db424a",
-            "sk-24feb0a2b61648d38bea631d69f96180",
-            "sk-1e7e0556a3b2433f80393a6581c02c4e",
-            "sk-b83822aef1a24d25b3b53ef7e1263d73",
-            "sk-26c8bf061d544f908796aeac5e07294f",
-            "sk-5f5d0a954b494c0a8938668a9804d953",
-            "sk-b1871ff80ae84942b291d151b7bf3402",
-            "sk-7bec48df2648475a8e43875402ebd32a"
+            
         ]# 过滤空密钥
         self.api_keys = [key for key in self.api_keys if key and key.strip() != "dummy-api-key"]
         
