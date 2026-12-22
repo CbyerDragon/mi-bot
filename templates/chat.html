@@ -6,7 +6,6 @@
     <title>对话 - 智能运动助手</title>
     <link rel="stylesheet" href="/static/css/style.css">
     <style>
-        /* 思考加载动画 */
         .thinking-container {
             display: flex;
             align-items: center;
@@ -47,6 +46,263 @@
             0%, 100% { opacity: 0; }
             50% { opacity: 1; }
         }
+        
+        .message-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        
+        .play-btn {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 12px;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            background: white;
+            cursor: pointer;
+            font-size: 12px;
+            color: #3b82f6;
+            transition: all 0.2s;
+        }
+        .play-btn:hover {
+            background: #eff6ff;
+            border-color: #3b82f6;
+        }
+        .play-btn.playing {
+            background: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+        
+        #chat-container {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        
+        #chat-form {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            position: relative;
+        }
+        
+        .mode-toggle-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: all 0.2s;
+            background: #f5f5f5;
+            flex-shrink: 0;
+        }
+        .mode-toggle-btn:hover {
+            background: #e8e8e8;
+        }
+        
+        .input-wrapper {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            background: #f5f5f5;
+            border-radius: 20px;
+            padding: 8px 16px;
+            min-height: 40px;
+            transition: all 0.3s;
+        }
+        
+        .input-wrapper.focused {
+            background: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            border: 1px solid #e0e0e0;
+        }
+        
+        #message-input {
+            flex: 1;
+            border: none;
+            background: transparent;
+            outline: none;
+            font-size: 14px;
+        }
+        
+        .hold-to-speak-box {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #f5f5f5;
+            border-radius: 20px;
+            padding: 16px;
+            min-height: 48px;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.2s;
+            position: relative;
+        }
+        
+        .hold-to-speak-box.holding {
+            background: #3b82f6;
+            color: white;
+            transform: scale(0.98);
+        }
+        
+        .hold-to-speak-box.cancel {
+            background: #ef4444;
+            color: white;
+            transform: scale(0.98);
+        }
+        
+        .hold-to-speak-box span {
+            font-size: 16px;
+            font-weight: 500;
+            color: #666;
+        }
+        
+        .hold-to-speak-box.holding span,
+        .hold-to-speak-box.cancel span {
+            color: white;
+        }
+        
+        .cancel-zone {
+            flex: 1;
+            height: 48px;
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(239, 68, 68, 0.1);
+            border: 2px dashed #ef4444;
+            color: #ef4444;
+            font-size: 14px;
+            font-weight: 500;
+            opacity: 0.4;
+            transition: all 0.2s;
+            pointer-events: none;
+        }
+        
+        .cancel-zone.active {
+            opacity: 1;
+            background: rgba(239, 68, 68, 0.2);
+            border-style: solid;
+        }
+        
+        .voice-input-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .hold-to-speak-box .keyboard-icon {
+            margin-right: 12px;
+            font-size: 20px;
+        }
+        
+        .voice-status {
+            font-size: 12px;
+            color: #999;
+            text-align: center;
+            padding: 2px 0 0 0;
+            height: 18px;
+            line-height: 18px;
+            transition: opacity 0.3s;
+            margin-top: -4px;
+        }
+        
+        .voice-status.active {
+            color: #ef4444;
+            font-weight: 500;
+        }
+        
+        .mute-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: all 0.2s;
+            background: #f5f5f5;
+            flex-shrink: 0;
+        }
+        .mute-btn:hover {
+            background: #e8e8e8;
+        }
+        .mute-btn.muted {
+            background: #3b82f6;
+            color: white;
+        }
+        
+        .send-btn {
+            padding: 8px 20px;
+            border: none;
+            border-radius: 20px;
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: white;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .send-btn:hover {
+            transform: scale(1.02);
+        }
+        .send-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .recording-indicator {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 20px 40px;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            z-index: 1000;
+            animation: fadeIn 0.3s;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        .recording-circle {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: #ef4444;
+            animation: recordingPulse 1.5s infinite;
+        }
+        
+        @keyframes recordingPulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        
+        .recording-text {
+            font-size: 16px;
+            font-weight: 500;
+        }
     </style>
 </head>
 <body>
@@ -68,416 +324,38 @@
         </div>
         <div id="chat-container">
             <div id="message-list"></div>
+            
             <form id="chat-form">
-                <input type="text" id="message-input" placeholder="请输入您的消息..." required>
-                <button type="submit" id="send-btn" class="btn">发送</button>
+                <button type="button" id="mode-toggle-btn" class="mode-toggle-btn" title="切换语音输入">🎤</button>
+                <button type="button" id="keyboard-toggle-btn" class="mode-toggle-btn" title="切换文字输入" style="display: none;">⌨️</button>
+                
+                <div class="input-wrapper" id="input-wrapper">
+                    <input type="text" id="message-input" placeholder="请输入您的消息..." required>
+                </div>
+                
+                <div class="voice-input-area" id="voice-input-area" style="display: none;">
+                    <div class="cancel-zone" id="cancel-zone">
+                        上滑取消
+                    </div>
+                    <div class="hold-to-speak-box" id="hold-to-speak-box">
+                        <span>按住说话</span>
+                    </div>
+                </div>
+                
+                <button type="button" id="mute-btn" class="mute-btn" title="关闭语音输出">🔊</button>
+                <button type="submit" id="send-btn" class="send-btn">发送</button>
             </form>
+            
+            <div id="voice-status" class="voice-status"></div>
         </div>
     </div>
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const messageList = document.getElementById('message-list');
-            const chatForm = document.getElementById('chat-form');
-            const messageInput = document.getElementById('message-input');
-            const sendBtn = document.getElementById('send-btn');
-            const newConversationBtn = document.getElementById('new-conversation-btn');
-            
-            let conversationId = null;
-            let isTyping = false;
-            let isGeneratingPlan = false;
-            let messages = [];
-            
-            const userInfo = JSON.parse(localStorage.getItem('userInfo') || '{}');
-            const userDetails = JSON.parse(localStorage.getItem('userDetails') || '{}');
-            
-            if (!userInfo.name || !userInfo.birthday) {
-                window.location.href = '/identity';
-                return;
-            }
-            
-            if (userInfo.session === 1) {
-                if (!userDetails.height || !userDetails.weight || !userDetails.age) {
-                    window.location.href = '/information';
-                    return;
-                }
-            }
-            
-            function saveConversationState() {
-                const storageKey = `conversationState_${userInfo.name}_${userInfo.birthday}_${userInfo.session}`;
-                const state = {
-                    messages: messages,
-                    conversationId: conversationId
-                };
-                localStorage.setItem(storageKey, JSON.stringify(state));
-            }
-            
-            function loadConversationState() {
-                const storageKey = `conversationState_${userInfo.name}_${userInfo.birthday}_${userInfo.session}`;
-                const state = localStorage.getItem(storageKey);
-                if (state) {
-                    try {
-                        const parsedState = JSON.parse(state);
-                        if (parsedState.messages && parsedState.messages.length > 0) {
-                            messages = parsedState.messages || [];
-                            conversationId = parsedState.conversationId;
-                            
-                            // 清空消息列表并重新添加
-                            messageList.innerHTML = '';
-                            messages.forEach(msg => {
-                                const messageDiv = document.createElement('div');
-                                messageDiv.className = `message ${msg.role === 'user' ? 'user-message' : 'bot-message'}`;
-                                messageDiv.textContent = msg.content;
-                                messageList.appendChild(messageDiv);
-                            });
-                            messageList.scrollTop = messageList.scrollHeight;
-                            console.log('对话状态加载成功:', messages.length, '条消息');
-                            return true;
-                        } else {
-                            console.log('没有保存的消息');
-                            return false;
-                        }
-                    } catch (error) {
-                        console.error('加载对话状态失败', error);
-                        return false;
-                    }
-                }
-                console.log('没有找到对话状态');
-                return false;
-            }
-            
-            async function loadPreviousContext() {
-                // 首先尝试从本地存储加载对话状态
-                if (loadConversationState()) {
-                    return;
-                }
-                
-                // 如果没有保存的状态，加载默认开场白
-                loadDefaultGreeting();
-            }
-            
-            function loadDefaultGreeting() {
-                if (userInfo.session === 1) {
-                    // 第一次对话的开场白，分成两个对话框
-                    addMessage('bot', '你好，我是你的智能运动助手，你可以叫我"小助手"。在这一次对话里，我会专注于帮助你避免久坐、增加运动，逐步养成更健康的运动习惯。为了更完整地了解你的情况并给出更贴合的建议，请你持续和我对话，直到我主动结束本次对话为止。当对话结束时，我会在最后输出："对话结束"。');
-                    addMessage('bot', '那我们就从制定运动计划开始，你认为自己的日常运动达标吗？');
-                } else if (userInfo.session === 2) {
-                    // 第二次对话的开场白，从文件中读取
-                    addMessage('bot', '你好！很高兴再次见到你。\n让我们来谈谈你最近的身体活动情况。\n上次我们制定了一个运动计划，\n我想听听你执行得怎么样？');
-                } else if (userInfo.session === 3) {
-                    // 第三次对话的开场白，从文件中读取
-                    addMessage('bot', '你好！很高兴又见到你。\n上次我们讨论了你的运动计划执行情况和遇到的困难。\n今天我们继续来看看你的进展如何？');
-                }
-            }
-            
-            // 强制使用默认开场白，忽略本地存储
-            function forceDefaultGreeting() {
-                // 清空消息列表
-                messageList.innerHTML = '';
-                messages = [];
-                conversationId = null;
-                
-                // 清空本地存储的对话状态
-                const storageKey = `conversationState_${userInfo.name}_${userInfo.birthday}_${userInfo.session}`;
-                localStorage.removeItem(storageKey);
-                
-                // 加载默认开场白
-                loadDefaultGreeting();
-            }
-            
-            function addThinkingMessage() {
-                const thinkingDiv = document.createElement('div');
-                thinkingDiv.className = 'thinking-message';
-                thinkingDiv.id = 'thinking-message';
-                thinkingDiv.innerHTML = `
-                    <div class="thinking-container">
-                        <div class="thinking-spinner"></div>
-                        <div class="thinking-text">
-                            思考中<span class="thinking-dots"><span>.</span><span>.</span><span>.</span></span>
-                        </div>
-                    </div>
-                `;
-                messageList.appendChild(thinkingDiv);
-                messageList.scrollTop = messageList.scrollHeight;
-            }
-            
-            function removeThinkingMessage() {
-                const thinkingDiv = document.getElementById('thinking-message');
-                if (thinkingDiv) {
-                    thinkingDiv.remove();
-                }
-            }
-            
-            function addMessage(role, content) {
-                const messageDiv = document.createElement('div');
-                messageDiv.className = `message ${role === 'user' ? 'user-message' : 'bot-message'}`;
-                messageDiv.textContent = content;
-                messageList.appendChild(messageDiv);
-                messageList.scrollTop = messageList.scrollHeight;
-                
-                // 保存消息到数组
-                messages.push({ role, content, timestamp: Date.now() });
-                saveConversationState();
-                
-                return messageDiv;
-            }
-            
-            function typeMessage(messageElement, text, speed = 30) {
-                return new Promise((resolve) => {
-                    let index = 0;
-                    messageElement.textContent = '';
-                    
-                    function type() {
-                        if (index < text.length) {
-                            messageElement.textContent += text.charAt(index);
-                            index++;
-                            messageList.scrollTop = messageList.scrollHeight;
-                            setTimeout(type, speed);
-                        } else {
-                            resolve();
-                        }
-                    }
-                    
-                    type();
-                });
-            }
-            
-            chatForm.addEventListener('submit', async function(e) {
-                e.preventDefault();
-                if (isTyping) return;
-                
-                const message = messageInput.value.trim();
-                if (!message) return;
-                
-                isTyping = true;
-                sendBtn.disabled = true;
-                messageInput.disabled = true;
-                
-                addMessage('user', message);
-                messageInput.value = '';
-                
-                addThinkingMessage();
-                
-                try {
-                    const response = await fetch('/api/chat', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            message: message,
-                            conversation_id: conversationId,
-                            user_info: {
-                                ...userInfo,
-                                ...userDetails
-                            }
-                        })
-                    });
-                    
-                    removeThinkingMessage();
-                    
-                    const data = await response.json();
-                    conversationId = data.conversation_id;
-                    
-                    // 获取消息内容，处理会话2和3的返回格式
-                    const messageContent = data.message || data.response;
-                    
-                    const botMessage = document.createElement('div');
-                    botMessage.className = 'message bot-message';
-                    messageList.appendChild(botMessage);
-                    messageList.scrollTop = messageList.scrollHeight;
-                    
-                    // 使用打字机效果
-                    await typeMessage(botMessage, messageContent, 20);
-                    
-                    // 保存消息到数组
-                    messages.push({ role: 'bot', content: messageContent, timestamp: Date.now() });
-                    saveConversationState();
-                    
-                    // 移除自动跳转到计划页面的逻辑
-                    // 只有当对话结束时才进行跳转
-
-                    
-                    if (messageContent.includes('对话结束') || messageContent.includes('今天的谈话就到这里')) {
-                        // 添加提示信息
-                        addMessage('bot', '请稍等，正在依据对话历史生成你的运动计划，请耐心等待，不要离开页面。不久后可以前往"我的计划"界面查看计划');
-                        
-                        // 标记正在生成计划
-                        isGeneratingPlan = true;
-                        
-                        // 调用API生成运动计划总结
-                        fetch('/api/generate-plan', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify({
-                                user_info: userInfo,
-                                conversation_id: conversationId
-                            })
-                        })
-                        .then(response => response.json())
-                        .then(planData => {
-                            if (planData.success) {
-                                // 保存运动计划
-                                localStorage.setItem('activityPlan', planData.plan);
-                                
-                                // 保存当前对话到历史记录
-                                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.birthday}`;
-                                let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
-                                history.push({
-                                    id: conversationId,
-                                    timestamp: new Date().toISOString(),
-                                    created_at: new Date().toISOString(),
-                                    session: userInfo.session,
-                                    context: planData.plan.substring(0, 100) + '...'
-                                });
-                                localStorage.setItem(storageKey, JSON.stringify(history));
-                                
-                                isGeneratingPlan = false;
-                                setTimeout(() => {
-                                    window.location.href = '/plan';
-                                }, 2000);
-                            } else {
-                                // 如果生成计划失败，使用默认逻辑
-                                let planText = messageContent;
-                                // 移除结尾的"对话结束"等文本
-                                const endKeywords = ['对话结束', '今天的谈话就到这里', '下次见', '再见'];
-                                for (const keyword of endKeywords) {
-                                    if (planText.includes(keyword)) {
-                                        const index = planText.indexOf(keyword);
-                                        planText = planText.substring(0, index).trim();
-                                        break;
-                                    }
-                                }
-                                
-                                // 保存运动计划
-                                localStorage.setItem('activityPlan', planText);
-                                
-                                // 保存当前对话到历史记录
-                                const storageKey = `conversationHistory_${userInfo.name}_${userInfo.birthday}`;
-                                let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
-                                history.push({
-                                    id: conversationId,
-                                    timestamp: new Date().toISOString(),
-                                    created_at: new Date().toISOString(),
-                                    session: userInfo.session,
-                                    context: planText.substring(0, 100) + '...'
-                                });
-                                localStorage.setItem(storageKey, JSON.stringify(history));
-                                
-                                isGeneratingPlan = false;
-                                setTimeout(() => {
-                                    window.location.href = '/plan';
-                                }, 2000);
-                            }
-                        })
-                        .catch(error => {
-                            console.error('生成计划失败', error);
-                            // 失败时使用默认逻辑
-                            let planText = messageContent;
-                            // 移除结尾的"对话结束"等文本
-                            const endKeywords = ['对话结束', '今天的谈话就到这里', '下次见', '再见'];
-                            for (const keyword of endKeywords) {
-                                if (planText.includes(keyword)) {
-                                    const index = planText.indexOf(keyword);
-                                    planText = planText.substring(0, index).trim();
-                                    break;
-                                }
-                            }
-                            
-                            // 保存运动计划
-                            localStorage.setItem('activityPlan', planText);
-                            
-                            // 保存当前对话到历史记录
-                            const storageKey = `conversationHistory_${userInfo.name}_${userInfo.student_id}`;
-                            let history = JSON.parse(localStorage.getItem(storageKey) || '[]');
-                            history.push({
-                                id: conversationId,
-                                timestamp: new Date().toISOString(),
-                                created_at: new Date().toISOString(),
-                                session: userInfo.session,
-                                context: planText.substring(0, 100) + '...'
-                            });
-                            localStorage.setItem(storageKey, JSON.stringify(history));
-                            
-                            isGeneratingPlan = false;
-                            setTimeout(() => {
-                                window.location.href = '/plan';
-                            }, 2000);
-                        });
-                    }
-                    
-                } catch (error) {
-                    console.error('发送消息失败', error);
-                    removeThinkingMessage();
-                    addMessage('bot', '抱歉，我现在无法处理你的请求。请稍后再试。');
-                } finally {
-                    isTyping = false;
-                    sendBtn.disabled = false;
-                    messageInput.disabled = false;
-                    messageInput.focus();
-                }
-            });
-            
-            // 在页面离开时保存对话状态
-            window.addEventListener('beforeunload', function(e) {
-                saveConversationState();
-                if (isTyping) {
-                    e.preventDefault();
-                    e.returnValue = '正在生成回复，请稍等片刻再离开页面';
-                    return '正在生成回复，请稍等片刻再离开页面';
-                } else if (isGeneratingPlan) {
-                    e.preventDefault();
-                    e.returnValue = '正在生成运动计划，请稍等片刻再离开页面';
-                    return '正在生成运动计划，请稍等片刻再离开页面';
-                }
-            });
-            
-            loadPreviousContext();
-            
-            // 导航链接事件处理
-            const navLinks = document.querySelectorAll('.navbar-menu a');
-            navLinks.forEach(link => {
-                link.addEventListener('click', function(e) {
-                    if (isTyping) {
-                        e.preventDefault();
-                        alert('正在生成回复，请稍等片刻再导航');
-                    } else if (isGeneratingPlan) {
-                        e.preventDefault();
-                        alert('正在生成运动计划，请稍等片刻，系统会自动跳转到计划页面');
-                    }
-                });
-            });
-            
-            // 新对话按钮事件
-            newConversationBtn.addEventListener('click', function() {
-                if (isTyping) {
-                    alert('正在生成回复，请稍等片刻再开始新对话');
-                    return;
-                }
-                
-                if (confirm('确定要开始新对话吗？')) {
-                    // 清空本地存储
-                    localStorage.removeItem('conversationHistory');
-                    localStorage.removeItem('activityPlan');
-                    const storageKey = `conversationState_${userInfo.name}_${userInfo.birthday}_${userInfo.session}`;
-                    localStorage.removeItem(storageKey);
-                    
-                    // 清空当前页面的消息列表
-                    messageList.innerHTML = '';
-                    messages = [];
-                    
-                    // 重置会话ID
-                    conversationId = null;
-                    
-                    // 重新加载开场白
-                    loadPreviousContext();
-                    
-                    alert('已开始新对话');
-                }
-            });
-        });
-    </script>
+    
+    <div id="recording-indicator" class="recording-indicator" style="display: none;">
+        <div class="recording-circle"></div>
+        <div class="recording-text">正在录音...</div>
+    </div>
+    
+    <script src="/static/js/chat.js"></script>
     <footer class="footer">
         <div class="footer-content">
             <div class="contact-section">

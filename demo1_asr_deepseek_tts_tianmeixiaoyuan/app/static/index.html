@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Demo 1：识别 → DeepSeek → 合成</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="wrap">
+    <h1>Demo 1：识别 → DeepSeek → 合成</h1>
+    <p class="hint">点击录音，说完后点击停止；浏览器会上传 16k WAV 到本地后端。</p>
+
+    <section class="panel">
+      <div class="buttons">
+        <button id="recordBtn">开始录音</button>
+        <button id="stopBtn" disabled>停止并发送</button>
+      </div>
+      <div id="status" class="status">等待操作</div>
+    </section>
+
+    <section class="panel">
+      <h2>也可以直接文字测试</h2>
+      <textarea id="textInput" rows="3" placeholder="输入一句话，例如：请用一句话介绍液流电池。"></textarea>
+      <button id="sendTextBtn">发送文字</button>
+    </section>
+
+    <section class="panel">
+      <h2>对话记录</h2>
+      <div id="chat" class="chat"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

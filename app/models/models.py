@@ -61,12 +61,25 @@ class LLMConfig:
 
 
 @dataclasses.dataclass
+class VoiceConfig:
+    volc_api_key: str = ""
+    asr_flash_url: str = ""
+    asr_resource_id: str = ""
+    tts_uni_url: str = ""
+    tts_resource_id: str = ""
+    tts_speaker: str = ""
+    tts_format: str = "mp3"
+    tts_sample_rate: int = 24000
+
+
+@dataclasses.dataclass
 class AppCfg:
     api: APIConfig = dataclasses.field(default_factory=APIConfig)
     paths: PathsConfig = dataclasses.field(default_factory=PathsConfig)
     prompt_paths: PromptPaths = dataclasses.field(default_factory=PromptPaths)
     run: RunConfig = dataclasses.field(default_factory=RunConfig)
     models: Dict[str, LLMConfig] = dataclasses.field(default_factory=dict)
+    voice: VoiceConfig = dataclasses.field(default_factory=VoiceConfig)
 
 
 # -------------------------
@@ -500,10 +513,13 @@ def load_config(config_path: str) -> AppCfg:
     for k, v in cfg_dict.get("models", {}).items():
         models[k] = LLMConfig(**v)
 
+    voice = VoiceConfig(**(cfg_dict.get("voice", {})))
+
     return AppCfg(
         api=api,
         paths=paths,
         prompt_paths=prompt_paths,
         run=run,
         models=models,
+        voice=voice,
     )

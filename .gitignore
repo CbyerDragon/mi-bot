@@ -33,8 +33,18 @@ logs/
 sample/
 
 # Documentation
-服务器部署指南.md
+服务器部署指南*.md
 需求文档.txt
+
+# Secret local config (real API keys live here; see config/config.example.yaml)
+config/config.yaml
+
+# Deployment scripts (server address / key paths)
+deploy/
+
+# Private data & logs
+mi-bot-full-log*.txt
+导出对话记录/
 
 # Stress test
 stress_test.py

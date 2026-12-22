@@ -5,7 +5,7 @@ from typing import Dict, Any, List, Optional
 import time
 from collections import defaultdict
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, File, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import StreamingResponse, RedirectResponse
@@ -42,9 +42,11 @@ class RateLimiter:
 # 创建限流器实例（每分钟最多2000个请求）
 rate_limiter = RateLimiter(max_requests=2000, time_window=60)
 
-from app.models.models import ChatRequest, ChatResponse, ConversationListResponse, Turn, load_config
+from app.models.models import ChatRequest, ChatResponse, ConversationListResponse, Turn, load_config, VoiceConfig
 from app.models.database import Database
 from app.services.simulator import MISimulator
+from app.services.volc_asr import transcribe_audio_bytes
+from app.services.volc_tts import synthesize_to_audio_base64
 
 
 logger = logging.getLogger(__name__)
@@ -65,10 +67,11 @@ templates = Jinja2Templates(directory=str(templates_dir))
 
 db = Database()
 simulator = None
+voice_config = None
 
 
 def init_simulator():
-    global simulator
+    global simulator, voice_config
     try:
         base_dir = Path(__file__).parent.parent.parent
         config_path = base_dir / "config" / "config.yaml"
@@ -77,7 +80,9 @@ def init_simulator():
         
         cfg = load_config(str(config_path))
         simulator = MISimulator(cfg, base_dir)
+        voice_config = cfg.voice
         logger.info("Simulator initialized successfully")
+        logger.info(f"Voice config loaded: ASR={bool(voice_config.volc_api_key)}, TTS={bool(voice_config.tts_speaker)}")
     except Exception as e:
         logger.error(f"Error initializing simulator: {e}")
         import traceback
@@ -950,6 +955,118 @@ async def history_page(request: Request):
 async def health_check():
     status = "healthy" if simulator else "unhealthy - simulator not initialized"
     return {"status": status}
+
+
+@app.post("/api/voice-chat")
+async def voice_chat(
+    request: Request,
+    audio: UploadFile = File(...),
+    conversation_id: str = "",
+    session: int = 1,
+    name: str = "",
+    birthday: str = "",
+    student_id: str = "",
+    height: str = "",
+    weight: str = "",
+    age: str = ""
+):
+    await rate_limiter(request)
+    
+    if not simulator:
+        raise HTTPException(status_code=503, detail="Simulator not initialized")
+    
+    if not voice_config or not voice_config.volc_api_key:
+        raise HTTPException(status_code=500, detail="语音配置未初始化")
+    
+    try:
+        audio_bytes = await audio.read()
+        
+        user_text = await transcribe_audio_bytes(
+            audio_bytes,
+            voice_config.volc_api_key,
+            voice_config.asr_flash_url,
+            voice_config.asr_resource_id
+        )
+        
+        conv_id = int(conversation_id) if conversation_id and conversation_id.isdigit() else None
+        
+        user_info = {
+            "session": session,
+            "name": name,
+            "birthday": birthday,
+            "student_id": student_id
+        }
+        
+        if height:
+            user_info["height"] = height
+        if weight:
+            user_info["weight"] = weight
+        if age:
+            user_info["age"] = age
+        
+        chat_request = ChatRequest(
+            message=user_text,
+            conversation_id=conv_id,
+            user_info=user_info
+        )
+        
+        conversation_id, response, plan_modified, modified_plan = await process_chat_request(chat_request)
+        
+        audio_b64, audio_mime, tts_status = await synthesize_to_audio_base64(
+            response,
+            voice_config.volc_api_key,
+            voice_config.tts_uni_url,
+            voice_config.tts_resource_id,
+            voice_config.tts_speaker,
+            voice_config.tts_format,
+            voice_config.tts_sample_rate
+        )
+        
+        return {
+            "user_text": user_text,
+            "reply": response,
+            "audio_base64": audio_b64,
+            "audio_mime": audio_mime,
+            "tts_status": tts_status,
+            "conversation_id": conversation_id,
+            "plan_modified": plan_modified,
+            "modified_plan": modified_plan
+        }
+    except Exception as exc:
+        logger.error(f"Voice chat error: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/text-to-speech")
+async def text_to_speech(request: Dict[str, Any]):
+    text = request.get("text", "").strip()
+    
+    if not text:
+        return {"success": False, "message": "文本为空"}
+    
+    if not voice_config or not voice_config.volc_api_key:
+        return {"success": False, "message": "语音配置未初始化"}
+    
+    try:
+        audio_b64, audio_mime, tts_status = await synthesize_to_audio_base64(
+            text,
+            voice_config.volc_api_key,
+            voice_config.tts_uni_url,
+            voice_config.tts_resource_id,
+            voice_config.tts_speaker,
+            voice_config.tts_format,
+            voice_config.tts_sample_rate
+        )
+        
+        return {
+            "success": True,
+            "audio_base64": audio_b64,
+            "audio_mime": audio_mime,
+            "tts_status": tts_status
+        }
+    except Exception as exc:
+        logger.error(f"TTS error: {exc}")
+        return {"success": False, "message": str(exc)}
 
 
 if __name__ == "__main__":

@@ -180,12 +180,18 @@ def parse_selected_yesno(text: str) -> str:
 def strip_selected_lines(text: str) -> str:
     """
     Remove any line containing 'selected' (case-insensitive), to avoid leaking control lines.
+    If removal would empty the entire result, fall back to the original text —
+    a legitimate response that happens to contain the word 'selected' should not
+    be silenced and replaced with the fallback error message.
     """
     if not text:
         return text
     lines = (text or "").splitlines()
     kept = [ln for ln in lines if "selected" not in ln.lower()]
-    return "\n".join(kept).strip()
+    result = "\n".join(kept).strip()
+    if not result and text.strip():
+        return text.strip()
+    return result
 
 
 def extract_client_misc_from_rule(rule_text: str) -> str:

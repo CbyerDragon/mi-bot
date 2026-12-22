@@ -1,6 +1,7 @@
 # -------------------------
 # API configuration
 # -------------------------
+# 复制本文件为 config/config.yaml，并填入你自己的 API Key
 api:
   api_key: ""
   api_key_env: "DEEPSEEK_API_KEY"
@@ -70,3 +71,16 @@ models:
     model: "deepseek-chat"
     temperature: 0.0
     top_p: 1.0
+
+# -------------------------
+# Voice configuration
+# -------------------------
+voice:
+  volc_api_key: ""
+  asr_flash_url: "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash"
+  asr_resource_id: "volc.bigasr.auc_turbo"
+  tts_uni_url: "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+  tts_resource_id: "seed-tts-1.0"
+  tts_speaker: "zh_female_tianmeixiaoyuan_moon_bigtts"
+  tts_format: "mp3"
+  tts_sample_rate: 24000
